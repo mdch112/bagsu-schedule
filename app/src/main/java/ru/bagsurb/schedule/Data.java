@@ -1,15 +1,11 @@
 package ru.bagsurb.schedule;
-import java.time.*; import java.time.format.*; import java.util.*;
-final class Data {
- static LocalDate today(){return LocalDate.now(ZoneId.of("Asia/Yekaterinburg"));}
- static String date(LocalDate d){return d.format(DateTimeFormatter.ofPattern("EEEE, d MMMM",new Locale("ru")));}
- static String day(LocalDate d){
- if(d.isBefore(LocalDate.of(2026,11,30))||d.isAfter(LocalDate.of(2026,12,5)))return "Нет подтверждённых данных на эту дату. Откройте официальный PDF.";
- return switch(d.getDayOfWeek()){
- case MONDAY -> "08:30–10:00  История · 401Ц\n10:10–11:40  История · 401Ц";
- case TUESDAY -> "10:10–11:40  Управленческие решения · 315\n12:30–14:00  Основы социального управления · 315";
- case WEDNESDAY -> "10:10–11:40  История · 102Ц\n12:30–14:00  Самоменеджмент · 205";
- case THURSDAY -> "10:10–11:40  Государственное регулирование экономики и социальной сферы · 404\n12:30–14:00  Статистика · 407\n14:10–15:40  Управленческие решения · 102Ц";
- case FRIDAY -> "10:10–11:40  Система государственного управления · 310Ц\n12:30–14:00  Система государственного управления · 310Ц\n14:10–15:40  Кураторский час";
- default -> "Нет данных о занятиях";};}
+import android.content.*;import java.time.*;import java.time.format.*;import java.util.*;import org.json.*;
+final class Data{
+static final String SITE="https://bagsurb.ru/index.php?option=com_content&view=article&id=43";
+static final String[] TIMES={"08:30–10:00","10:10–11:40","12:30–14:00","14:10–15:40"};
+static LocalDate today(){return LocalDate.now(ZoneId.of("Asia/Yekaterinburg"));}
+static String date(LocalDate d){return d.format(DateTimeFormatter.ofPattern("EEEE, d MMMM",new Locale("ru")));}
+static SharedPreferences prefs(Context c){return c.getSharedPreferences("schedule",0);}
+static JSONArray rows(Context c,LocalDate d){try{return new JSONObject(prefs(c).getString("data","{}")).optJSONArray(d.toString());}catch(Exception e){return null;}}
+static String day(Context c,LocalDate d){JSONArray a=rows(c,d);if(a==null)return "Нет подтверждённых данных";if(a.length()==0)return "Нет занятий";StringBuilder s=new StringBuilder();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);s.append(TIMES[o.optInt("pair")-1]).append(" · ").append(o.optString("title")).append(" · ").append(o.optString("room")).append("\n").append(o.optString("teacher")).append("\n");}return s.toString();}
 }
