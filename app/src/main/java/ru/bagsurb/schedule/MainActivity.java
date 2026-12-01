@@ -8,7 +8,31 @@ android.graphics.drawable.Drawable backdrop(){return new GradientDrawable(Gradie
 android.graphics.drawable.Drawable shape(int color,int r){if(color!=card||style()==0){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(r));return d;}if(style()==1&&Build.VERSION.SDK_INT>=33)return new GlassDrawable(this,dp(r),bg,getPreferences(0).getInt("background2",bg),accent,color,getPreferences(0));if(style()==1){GradientDrawable d=new GradientDrawable();d.setColor((color&0xffffff)|0x55000000);d.setCornerRadius(dp(r));d.setStroke(dp(1),contrast(bg)==-1?0x55ffffff:0x33000000);return d;}final int mode=style();final SharedPreferences p=getPreferences(0);return new android.graphics.drawable.Drawable(){android.graphics.Paint paint=new android.graphics.Paint(3);public void draw(android.graphics.Canvas c){android.graphics.RectF b=new android.graphics.RectF(getBounds());b.inset(dp(1),dp(1));float rad=dp(r);int matte=p.getInt("matte",25),shine=p.getInt("shine",65),opacity=p.getInt("opacity",70),edge=p.getInt("stroke",65);boolean light=contrast(bg)!=-1;int tint=color&0xffffff;int alpha=Math.max(0,Math.min(255,(int)((mode==1?25+matte*.65:65+matte*1.6)*opacity/100)));paint.setColor((alpha<<24)|tint);c.drawRoundRect(b,rad,rad,paint);float w=b.width(),h=b.height();if(w<=0||h<=0)return;int highlight=(Math.min(255,shine*2)<<24)|0xffffff;int shade=(Math.min(100,edge)<<24)|(light?0x555577:0x000000);paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{highlight,0x00ffffff,0x00ffffff,shade},new float[]{0,.22f,.72f,1},android.graphics.Shader.TileMode.CLAMP));c.drawRoundRect(b,rad,rad,paint);paint.setShader(null);paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(dp(mode==1?2:1));paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{(Math.min(255,edge*2)<<24)|(light?0x777799:0xffffff),(edge/3<<24)|0x777799,(edge<<24)|(light?0x777799:0xffffff)},null,android.graphics.Shader.TileMode.CLAMP));c.drawRoundRect(b,rad,rad,paint);paint.setShader(null);if(mode==1){b.inset(dp(3),dp(3));if(b.width()>0&&b.height()>0){paint.setStrokeWidth(dp(1));paint.setColor(light?0xccffffff:0x55ffffff);c.drawRoundRect(b,Math.max(0,rad-dp(3)),Math.max(0,rad-dp(3)),paint);}}paint.setStyle(android.graphics.Paint.Style.FILL);}public void setAlpha(int a){}public void setColorFilter(android.graphics.ColorFilter f){}public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}};}
 TextView txt(String s,int size,int color){TextView v=new TextView(this);v.setText(s);v.setTextSize(size*getPreferences(0).getInt("font",100)/100f);v.setTextColor(color==-1?ink:(color==0xffaeb4c3||color==0xffc7c9d4?muted:color));if(size>=18)v.setTypeface(android.graphics.Typeface.create(getPreferences(0).getBoolean("fontClear",false)?"sans-serif-medium":"sans-serif",android.graphics.Typeface.NORMAL));return v;}
 View glassSource;
-@Override public void setContentView(View content){if(style()!=1){glassSource=null;super.setContentView(content);return;}FrameLayout frame=new FrameLayout(this);glassSource=new View(this);glassSource.setBackground(backdrop());frame.addView(glassSource,new FrameLayout.LayoutParams(-1,-1));content.setBackgroundColor(android.graphics.Color.TRANSPARENT);frame.addView(content,new FrameLayout.LayoutParams(-1,-1));super.setContentView(frame);bindGlass(frame);}
+boolean animateModeChange=false;
+void applyPressFeedback(View view){
+ if(view.isClickable() && view.getForeground()==null){
+  int ripple=(contrast(bg)==-1?0x33ffffff:0x33000000);
+  view.setForeground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(ripple),null,null));
+ }
+ if(view instanceof android.view.ViewGroup){
+  android.view.ViewGroup group=(android.view.ViewGroup)view;
+  for(int i=0;i<group.getChildCount();i++)applyPressFeedback(group.getChildAt(i));
+ }
+}
+@Override public void setContentView(View content){
+ applyPressFeedback(content);
+ if(style()!=1){glassSource=null;super.setContentView(content);}
+ else{
+  FrameLayout frame=new FrameLayout(this);glassSource=new View(this);glassSource.setBackground(backdrop());
+  frame.addView(glassSource,new FrameLayout.LayoutParams(-1,-1));content.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+  frame.addView(content,new FrameLayout.LayoutParams(-1,-1));super.setContentView(frame);bindGlass(frame);
+ }
+ if(animateModeChange){
+  animateModeChange=false;
+  content.setAlpha(0f);content.setTranslationY(dp(8));
+  content.animate().alpha(1f).translationY(0f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+ }
+}
 void bindGlass(View v){if(v instanceof com.example.liquidglass.LiquidGlassView){((com.example.liquidglass.LiquidGlassView)v).setBackdropSource(glassSource);}if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)bindGlass(g.getChildAt(i));}}
 void add(LinearLayout l,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);if(style()==1&&v.getBackground() instanceof GlassDrawable){com.example.liquidglass.LiquidGlassView glass=new com.example.liquidglass.LiquidGlassView(this);SharedPreferences prefs=getPreferences(0);int q=prefs.getInt("glassQuality",1);if(prefs.getBoolean("glassAuto",true)&&((PowerManager)getSystemService(POWER_SERVICE)).isPowerSaveMode())q=0;glass.setCornerRadius(dp(prefs.getInt("radius",22)));glass.setEnableSensorHighlight(false);glass.setEnableDynamicBackground(q>0);glass.setEnablePressEffect(q>0);glass.setRefractionHeight(dp(8)*prefs.getInt("bend",55)/50f);glass.setBevelWidth(dp(14));glass.setDispersionStrength(q==0?0f:prefs.getInt("dispersion",35)/500f);glass.setGlassTint(card,prefs.getInt("opacity",70)/350f);v.setBackgroundColor(android.graphics.Color.TRANSPARENT);glass.addView(v,new FrameLayout.LayoutParams(-1,-2));if(glassSource!=null)glass.setBackdropSource(glassSource);l.addView(glass,p);}else l.addView(v,p);}
 public void onCreate(Bundle b){super.onCreate(b);getPreferences(0).edit().putInt("style",0).putBoolean("glass",false).remove("font").remove("spacing").remove("radius").apply();if(getPreferences(0).contains("backgroundChoice")){SharedPreferences p=getPreferences(0);boolean d=p.getBoolean("themeDark",false);int i=Math.max(0,Math.min(4,p.getInt("backgroundChoice",0)));int k=Math.max(0,Math.min(5,p.getInt("paletteChoice",0)));int c=backgroundOptions(d,(d?PALETTE_DARK:PALETTE_LIGHT)[k][0])[i];p.edit().putInt("background",c).putInt("background2",c).apply();}changesPage=getIntent().getBooleanExtra("changes",false);getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);Worker.setup(this);if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},101);else Worker.flushPendingNotifications(this);show();sync();}
@@ -36,7 +60,7 @@ View modeSwitch(){
   tab.setSelected(selected);
   tab.setContentDescription((weekly?"Неделя":"Сегодня")+(selected?", выбрано":""));
   bar.addView(tab,new LinearLayout.LayoutParams(0,-2,1));
-  tab.setOnClickListener(v->{week=weekly;if(!weekly)day=Data.today();show();});
+  tab.setOnClickListener(v->{if(week==weekly)return;week=weekly;if(!weekly)day=Data.today();animateModeChange=true;show();});
  }
  return bar;
 }
