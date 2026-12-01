@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [main, codex/design-notifications-widget]
+    branches: [main, codex/design-notifications-widget, experiment/liquid-glass]
   workflow_dispatch:
 permissions:
   contents: write
@@ -36,9 +36,9 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish standalone APK
-        if: github.ref_name == 'codex/design-notifications-widget'
+        if: github.ref_name == 'experiment/liquid-glass'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk BAGSU.apk
-          gh release create "test-${GITHUB_RUN_NUMBER}" BAGSU.apk --target "$GITHUB_SHA" --prerelease --title "BAGSU test ${GITHUB_RUN_NUMBER}" --notes "Test APK from design branch"
+          cp app/build/outputs/apk/debug/app-debug.apk BAGSU-Glass.apk
+          gh release create "test-${GITHUB_RUN_NUMBER}" BAGSU.apk --target "$GITHUB_SHA" --prerelease --title "BAGSU test ${GITHUB_RUN_NUMBER}" --notes "Experimental Liquid Glass APK"
