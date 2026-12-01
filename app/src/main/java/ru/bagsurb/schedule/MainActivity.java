@@ -32,21 +32,70 @@ void refreshPreview(){loadTheme();if(preview==null)return;preview.removeAllViews
 int[][] PALETTE_LIGHT={{0xff3659a7,0xff816000},{0xff6750a4,0xffa43f60},{0xff006b5f,0xff984c16},{0xff9a4059,0xff425da7},{0xff805500,0xff006b61},{0xff00658a,0xff944b50}};
 int[][] PALETTE_DARK={{0xffb5c5ff,0xffffd477},{0xffd0bcff,0xffffb1c8},{0xff70d9c4,0xffffb77b},{0xffffb1c2,0xffb4c5ff},{0xffffd18a,0xff70d8c6},{0xff91d0f4,0xffffb2ad}};
 String[] paletteNames={"Индиго и золото","Сирень и роза","Мята и терракота","Роза и синий","Янтарь и бирюза","Небо и коралл"};
+int tone(int base,int tint,float amount){
+ return (Integer) new android.animation.ArgbEvaluator().evaluate(amount,base,tint);
+}
+int paletteSurface(boolean dark,int primary){
+ return tone(dark?0xff202024:0xffffffff, primary,dark?.09f:.06f);
+}
+int[] backgroundOptions(boolean dark,int primary){
+ int tonal=tone(dark?0xff101014:0xffffffff,primary,dark?.05f:.17f);
+ return dark?new int[]{0xff000000,0xff1a1513,0xff141820,0xff121b18,tonal}
+            :new int[]{0xffffffff,0xfffff8f2,0xfff4f7ff,0xfff3faf6,tonal};
+}
+View paletteCircle(int primary,int secondary,int surface,boolean selected){
+ return new View(this){
+   final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+   protected void onDraw(android.graphics.Canvas canvas){
+     float x=getWidth()/2f,y=getHeight()/2f,r=dp(18);
+     paint.setStyle(android.graphics.Paint.Style.FILL);
+     paint.setColor(primary);
+     canvas.drawCircle(x,y,r,paint);
+     paint.setColor(secondary);
+     canvas.drawArc(x-r,y-r,x+r,y+r,0,90,true,paint);
+     paint.setColor(surface);
+     canvas.drawArc(x-r,y-r,x+r,y+r,90,90,true,paint);
+     if(selected){
+       paint.setStyle(android.graphics.Paint.Style.STROKE);
+       paint.setStrokeWidth(dp(2));
+       paint.setColor(primary);
+       canvas.drawCircle(x,y,r+dp(4),paint);
+     }
+   }
+ };
+}
 void selectAppearance(boolean dark,int backgroundIndex,int paletteIndex){
- int[] lightBg={0xffffffff,0xfffff8f2,0xfff4f7ff,0xfff3faf6};int[] darkBg={0xff000000,0xff1a1513,0xff141820,0xff121b18};
- int background=(dark?darkBg:lightBg)[backgroundIndex];int primary=(dark?PALETTE_DARK:PALETTE_LIGHT)[paletteIndex][0];int secondary=(dark?PALETTE_DARK:PALETTE_LIGHT)[paletteIndex][1];
- getPreferences(0).edit().putInt("style",0).putBoolean("glass",false).putBoolean("themeDark",dark).putInt("backgroundChoice",backgroundIndex).putInt("paletteChoice",paletteIndex).putInt("background",background).putInt("background2",background).putInt("surface",dark?0xff242428:0xfff0eff3).putInt("ink",dark?0xfff5f4fa:0xff1b1b1f).putInt("muted",dark?0xffc7c9d4:0xff555555).putInt("accent",primary).putInt("secondaryAccent",secondary).remove("font").remove("spacing").remove("radius").apply();Widget.refresh(this);
+ int[] pair=(dark?PALETTE_DARK:PALETTE_LIGHT)[paletteIndex];
+ int primary=pair[0], secondary=pair[1];
+ int background=backgroundOptions(dark,primary)[backgroundIndex];
+ getPreferences(0).edit().putInt("style",0).putBoolean("glass",false).putBoolean("themeDark",dark).putInt("backgroundChoice",backgroundIndex).putInt("paletteChoice",paletteIndex).putInt("background",background).putInt("background2",background).putInt("surface",paletteSurface(dark,primary)).putInt("ink",tone(dark?0xfffafafa:0xff151515,primary,.12f)).putInt("muted",dark?0xffc7c9d4:0xff555555).putInt("accent",primary).putInt("secondaryAccent",secondary).remove("font").remove("spacing").remove("radius").apply();Widget.refresh(this);
 }
 void appearance(){
- editing=true;loadTheme();SharedPreferences p=getPreferences(0);boolean dark=p.getBoolean("themeDark",contrast(bg)==-1);int backgroundIndex=Math.max(0,Math.min(3,p.getInt("backgroundChoice",0)));int chosen=Math.max(0,Math.min(5,p.getInt("paletteChoice",0)));
+ editing=true;loadTheme();SharedPreferences p=getPreferences(0);boolean dark=p.getBoolean("themeDark",contrast(bg)==-1);int backgroundIndex=Math.max(0,Math.min(4,p.getInt("backgroundChoice",4)));int chosen=Math.max(0,Math.min(5,p.getInt("paletteChoice",0)));
  LinearLayout screen=new LinearLayout(this);screen.setOrientation(1);screen.setPadding(dp(20),dp(16),dp(20),dp(12));screen.setBackground(backdrop());
  LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);TextView back=txt("‹",32,accent);back.setPadding(dp(8),0,dp(16),0);back.setContentDescription("Назад");back.setOnClickListener(v->{editing=false;show();});header.addView(back);TextView title=txt("Персонализация",24,-1);title.setTypeface(null,android.graphics.Typeface.BOLD);header.addView(title);add(screen,header);
  ScrollView scroll=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);scroll.addView(panel);screen.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
  preview=new LinearLayout(this);preview.setOrientation(1);preview.setPadding(dp(12),dp(8),dp(12),dp(8));add(panel,preview);refreshPreview();
  add(panel,txt("Тема",18,-1));LinearLayout themes=new LinearLayout(this);for(int i=0;i<2;i++){final boolean d=i==1;TextView v=txt((dark==d?"✓  ":"")+(d?"Чёрная":"Белая"),15,dark==d?contrast(accent):ink);v.setGravity(Gravity.CENTER);v.setPadding(dp(8),dp(12),dp(8),dp(12));v.setBackground(shape(dark==d?accent:card,16));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),0,dp(4),0);themes.addView(v,lp);v.setOnClickListener(x->{selectAppearance(d,backgroundIndex,chosen);appearance();});}add(panel,themes);
- add(panel,txt("Цвет фона",18,-1));int[] backgrounds=dark?new int[]{0xff000000,0xff1a1513,0xff141820,0xff121b18}:new int[]{0xffffffff,0xfffff8f2,0xfff4f7ff,0xfff3faf6};String[] bgNames={"Нейтральный","Тёплый","Холодный","Мятный"};LinearLayout bgRow=new LinearLayout(this);for(int i=0;i<backgrounds.length;i++){final int index=i;TextView v=txt(i==backgroundIndex?"✓":"",18,contrast(backgrounds[i]));v.setGravity(Gravity.CENTER);GradientDrawable swatch=new GradientDrawable();swatch.setColor(backgrounds[i]);swatch.setCornerRadius(dp(18));swatch.setStroke(dp(i==backgroundIndex?2:1),i==backgroundIndex?accent:muted);v.setBackground(swatch);v.setContentDescription(bgNames[i]+(i==backgroundIndex?", выбран":""));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(4),0,dp(4),0);bgRow.addView(v,lp);v.setOnClickListener(x->{selectAppearance(dark,index,chosen);appearance();});}add(panel,bgRow);
+ add(panel,txt("Цвет фона",18,-1));int[] backgrounds=backgroundOptions(dark,(dark?PALETTE_DARK:PALETTE_LIGHT)[chosen][0]);String[] bgNames={"Нейтральный","Тёплый","Холодный","Мятный","В тон палитре"};LinearLayout bgRow=new LinearLayout(this);for(int i=0;i<4;i++){final int index=i;TextView v=txt(i==backgroundIndex?"✓":"",18,contrast(backgrounds[i]));v.setGravity(Gravity.CENTER);GradientDrawable swatch=new GradientDrawable();swatch.setColor(backgrounds[i]);swatch.setCornerRadius(dp(18));swatch.setStroke(dp(i==backgroundIndex?2:1),i==backgroundIndex?accent:muted);v.setBackground(swatch);v.setContentDescription(bgNames[i]+(i==backgroundIndex?", выбран":""));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(4),0,dp(4),0);bgRow.addView(v,lp);v.setOnClickListener(x->{selectAppearance(dark,index,chosen);appearance();});}add(panel,bgRow);
+ TextView automatic=action((backgroundIndex==4?"✓  ":"")+"Фон в тон палитре",()->{selectAppearance(dark,4,chosen);appearance();});add(panel,automatic);
  add(panel,txt("Сочетание цветов",18,-1));add(panel,txt("Первый цвет — кнопки и время, второй — аудитории.",13,muted));
- for(int row=0;row<2;row++){LinearLayout colors=new LinearLayout(this);for(int col=0;col<3;col++){final int index=row*3+col;int[] pair=(dark?PALETTE_DARK:PALETTE_LIGHT)[index];LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setGravity(Gravity.CENTER);GradientDrawable border=new GradientDrawable();border.setColor(card);border.setCornerRadius(dp(18));border.setStroke(dp(index==chosen?2:1),index==chosen?accent:card);tile.setBackground(border);LinearLayout swatches=new LinearLayout(this);swatches.setGravity(Gravity.CENTER);for(int color:pair){View v=new View(this);v.setBackground(shape(color,18));LinearLayout.LayoutParams sw=new LinearLayout.LayoutParams(dp(25),dp(25));sw.setMargins(dp(2),0,dp(2),0);swatches.addView(v,sw);}tile.addView(swatches);tile.setContentDescription(paletteNames[index]+(index==chosen?", выбран":""));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(54),1);lp.setMargins(dp(4),0,dp(4),0);colors.addView(tile,lp);tile.setOnClickListener(x->{selectAppearance(dark,backgroundIndex,index);appearance();});}add(panel,colors);}
+ HorizontalScrollView strip=new HorizontalScrollView(this);
+ strip.setHorizontalScrollBarEnabled(false);
+ LinearLayout choices=new LinearLayout(this);
+ strip.addView(choices);
+ for(int i=0;i<paletteNames.length;i++){
+   final int index=i;
+   int[] pair=(dark?PALETTE_DARK:PALETTE_LIGHT)[index];
+   View sample=paletteCircle(pair[0],pair[1],paletteSurface(dark,pair[0]),index==chosen);
+   sample.setContentDescription(paletteNames[index]+(index==chosen?", выбран":""));
+   sample.setSelected(index==chosen);
+   sample.setFocusable(true);
+   sample.setOnClickListener(v->{selectAppearance(dark,backgroundIndex,index);appearance();});
+   choices.addView(sample,new LinearLayout.LayoutParams(dp(54),dp(54)));
+   if(index==chosen)strip.post(()->strip.smoothScrollTo(sample.getLeft()-strip.getWidth()/2+sample.getWidth()/2,0));
+ }
+ add(panel,strip);
  setContentView(screen);
 }
 @Override public void onBackPressed(){if(editing){editing=false;Widget.refresh(this);show();}else if(changesPage){changesPage=false;show();}else super.onBackPressed();}
