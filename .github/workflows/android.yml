@@ -1,10 +1,10 @@
 name: Build Android APK
 on:
   push:
-    branches: [main]
+    branches: [main, codex/design-notifications-widget]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,3 +34,11 @@ jobs:
         with:
           name: BAGSU-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish standalone APK
+        if: github.ref_name == 'codex/design-notifications-widget'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk BAGSU.apk
+          gh release create "test-${GITHUB_RUN_NUMBER}" BAGSU.apk --target "$GITHUB_SHA" --prerelease --title "BAGSU test ${GITHUB_RUN_NUMBER}" --notes "Test APK from design branch"
