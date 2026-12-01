@@ -22,9 +22,10 @@ static String lessonType(String type,String title){
  String value=type==null?"":type.trim();
  if(value.isEmpty()){
    String t=title==null?"":title.toLowerCase(java.util.Locale.ROOT);
-   if(t.matches("(?U).*\\bдифференцированн\\w*\\s+зач[её]т\\b.*"))return "Дифференцированный зачёт";
-   if(t.matches(".*\\bзач[её]т\\b.*"))return "Зачёт";
-   if(t.matches(".*\\bэкзамен\\b.*"))return "Экзамен";
+   boolean credit=t.contains("зачет")||t.contains("зачёт");
+   if(credit&&t.contains("дифференцирован"))return "Дифференцированный зачёт";
+   if(credit)return "Зачёт";
+   if(t.contains("экзамен"))return "Экзамен";
    return "";
  }
  String normalized=value.toUpperCase(java.util.Locale.ROOT).replaceAll("[.\\s]","");
