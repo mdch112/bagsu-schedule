@@ -6,7 +6,7 @@ int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
 int style(){return 0;}
 android.graphics.drawable.Drawable backdrop(){return new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{bg,getPreferences(0).getInt("background2",bg)});}
 android.graphics.drawable.Drawable shape(int color,int r){if(color!=card||style()==0){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(r));return d;}if(style()==1&&Build.VERSION.SDK_INT>=33)return new GlassDrawable(this,dp(r),bg,getPreferences(0).getInt("background2",bg),accent,color,getPreferences(0));if(style()==1){GradientDrawable d=new GradientDrawable();d.setColor((color&0xffffff)|0x55000000);d.setCornerRadius(dp(r));d.setStroke(dp(1),contrast(bg)==-1?0x55ffffff:0x33000000);return d;}final int mode=style();final SharedPreferences p=getPreferences(0);return new android.graphics.drawable.Drawable(){android.graphics.Paint paint=new android.graphics.Paint(3);public void draw(android.graphics.Canvas c){android.graphics.RectF b=new android.graphics.RectF(getBounds());b.inset(dp(1),dp(1));float rad=dp(r);int matte=p.getInt("matte",25),shine=p.getInt("shine",65),opacity=p.getInt("opacity",70),edge=p.getInt("stroke",65);boolean light=contrast(bg)!=-1;int tint=color&0xffffff;int alpha=Math.max(0,Math.min(255,(int)((mode==1?25+matte*.65:65+matte*1.6)*opacity/100)));paint.setColor((alpha<<24)|tint);c.drawRoundRect(b,rad,rad,paint);float w=b.width(),h=b.height();if(w<=0||h<=0)return;int highlight=(Math.min(255,shine*2)<<24)|0xffffff;int shade=(Math.min(100,edge)<<24)|(light?0x555577:0x000000);paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{highlight,0x00ffffff,0x00ffffff,shade},new float[]{0,.22f,.72f,1},android.graphics.Shader.TileMode.CLAMP));c.drawRoundRect(b,rad,rad,paint);paint.setShader(null);paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(dp(mode==1?2:1));paint.setShader(new android.graphics.LinearGradient(b.left,b.top,b.right,b.bottom,new int[]{(Math.min(255,edge*2)<<24)|(light?0x777799:0xffffff),(edge/3<<24)|0x777799,(edge<<24)|(light?0x777799:0xffffff)},null,android.graphics.Shader.TileMode.CLAMP));c.drawRoundRect(b,rad,rad,paint);paint.setShader(null);if(mode==1){b.inset(dp(3),dp(3));if(b.width()>0&&b.height()>0){paint.setStrokeWidth(dp(1));paint.setColor(light?0xccffffff:0x55ffffff);c.drawRoundRect(b,Math.max(0,rad-dp(3)),Math.max(0,rad-dp(3)),paint);}}paint.setStyle(android.graphics.Paint.Style.FILL);}public void setAlpha(int a){}public void setColorFilter(android.graphics.ColorFilter f){}public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}};}
-TextView txt(String s,int size,int color){TextView v=new TextView(this);v.setText(s);v.setTextSize(size*getPreferences(0).getInt("font",100)/100f);v.setTextColor(color==-1?ink:(color==0xffaeb4c3||color==0xffc7c9d4?muted:color));return v;}
+TextView txt(String s,int size,int color){TextView v=new TextView(this);v.setText(s);v.setTextSize(size*getPreferences(0).getInt("font",100)/100f);v.setTextColor(color==-1?ink:(color==0xffaeb4c3||color==0xffc7c9d4?muted:color));if(size>=18)v.setTypeface(android.graphics.Typeface.create(getPreferences(0).getBoolean("fontClear",false)?"sans-serif-medium":"sans-serif",android.graphics.Typeface.NORMAL));return v;}
 View glassSource;
 @Override public void setContentView(View content){if(style()!=1){glassSource=null;super.setContentView(content);return;}FrameLayout frame=new FrameLayout(this);glassSource=new View(this);glassSource.setBackground(backdrop());frame.addView(glassSource,new FrameLayout.LayoutParams(-1,-1));content.setBackgroundColor(android.graphics.Color.TRANSPARENT);frame.addView(content,new FrameLayout.LayoutParams(-1,-1));super.setContentView(frame);bindGlass(frame);}
 void bindGlass(View v){if(v instanceof com.example.liquidglass.LiquidGlassView){((com.example.liquidglass.LiquidGlassView)v).setBackdropSource(glassSource);}if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++)bindGlass(g.getChildAt(i));}}
@@ -94,6 +94,22 @@ void appearance(){
    if(index==chosen)strip.post(()->strip.smoothScrollTo(sample.getLeft()-strip.getWidth()/2+sample.getWidth()/2,0));
  }
  add(panel,strip);
+ add(panel,txt("Начертание текста",18,-1));
+ LinearLayout fontOptions=new LinearLayout(this);
+ boolean clear=p.getBoolean("fontClear",false);
+ for(int i=0;i<2;i++){
+   final boolean choice=i==1;
+   TextView option=txt(choice?"Чёткое":"Мягкое",15,clear==choice?contrast(accent):ink);
+   option.setGravity(Gravity.CENTER);
+   option.setPadding(dp(8),dp(14),dp(8),dp(14));
+   option.setTypeface(android.graphics.Typeface.create(choice?"sans-serif-medium":"sans-serif",android.graphics.Typeface.NORMAL));
+   option.setBackground(shape(clear==choice?accent:card,16));
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),0,dp(4),0);
+   fontOptions.addView(option,lp);
+   option.setContentDescription((choice?"Чёткое":"Мягкое")+(clear==choice?", выбрано":""));
+   option.setOnClickListener(v->{p.edit().putBoolean("fontClear",choice).apply();appearance();});
+ }
+ add(panel,fontOptions);
  setContentView(screen);
 }
 @Override public void onBackPressed(){if(editing){editing=false;Widget.refresh(this);show();}else if(changesPage){changesPage=false;show();}else super.onBackPressed();}
