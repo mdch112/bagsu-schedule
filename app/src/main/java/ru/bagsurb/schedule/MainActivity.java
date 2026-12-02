@@ -165,7 +165,7 @@ void appearance(){
    option.setContentDescription((choice?"Чёткое":"Мягкое")+(clear==choice?", выбрано":""));
    option.setOnClickListener(v->{p.edit().putBoolean("fontClear",choice).apply();appearance();});
  }
- add(panel,fontOptions);add(panel,txt("Приложение",18,-1));add(panel,action(AppUpdate.label(this),()->AppUpdate.check(this,true)));
+ add(panel,fontOptions);add(panel,txt("Приложение",18,-1));add(panel,action(AppUpdate.label(this),()->AppUpdate.action(this)));add(panel,txt(AppUpdate.info(this),13,muted));
  setContentView(screen);
 }
 @Override public void onBackPressed(){if(editing){editing=false;Widget.refresh(this);show();}else if(changesPage){changesPage=false;show();}else super.onBackPressed();}
