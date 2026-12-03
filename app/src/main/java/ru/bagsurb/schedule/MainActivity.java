@@ -14,17 +14,50 @@ import java.util.*;
 import org.json.*;
 
 public class MainActivity extends Activity {
-    LocalDate day = Data.today();
+    LocalDate day = studyDay(Data.today());
     LinearLayout root;
     boolean week = false, busy = false;
+
+    static LocalDate studyDay(LocalDate d) {
+        return d.getDayOfWeek() == DayOfWeek.SUNDAY ? d.plusDays(1) : d;
+    }
+
+    static LocalDate shiftDay(LocalDate current, boolean weekly, int dir) {
+        LocalDate next = weekly ? current.plusWeeks(dir) : current.plusDays(dir);
+        if (next.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            next = next.plusDays(dir >= 0 ? 1 : -1);
+        }
+        return studyDay(next);
+    }
     float x, y;
     boolean pullTop = false, changesPage = false;
-    ScrollView scheduleScroll;
-    ScrollView appearanceScroll;
+    FrameLayout windowHost;
+    View backdropView;
+    FrameLayout pageHost;
+    int pendingPageAnim = 0;
+    LinearLayout scheduleShell;
+    LinearLayout scheduleTopBox;
+    FrameLayout scheduleStage;
+    View schedulePage;
+    int pendingScheduleDir = 0;
+    boolean draggingSchedule = false;
+    float dragBaseX = 0f;
+    FancyScrollView dragPrevPage, dragNextPage;
+    FancyScrollView scheduleScroll;
+    FancyScrollView appearanceScroll;
     View appearanceRoot;
+    LinearLayout settingsRoot;
+    LinearLayout settingsTopBox;
+    LinearLayout settingsTabsSlot;
+    FrameLayout settingsStage;
+    View settingsPage;
+    int pendingSettingsTabDir = 0;
+    int animateGradientGear = 0;
     View appearanceBlurHeader;
     View appearanceBottomFade;
     int savedAppearanceScrollY = 0;
+    int activeSettingsTab = 0;
+    int insetTop = 0, insetBottom = 0, insetLeft = 0, insetRight = 0;
     int ink = 0xffffffff, muted = 0xffaeb4c3;
     int bg = 0xff15171e, bg2 = 0xff15171e, card = 0xff252833, accent = 0xffb9c5ff, secondaryAccent = 0xffb9c5ff;
     int[] bgGradientColors = new int[]{0xff15171e, 0xff15171e};
@@ -88,6 +121,115 @@ public class MainActivity extends Activity {
         }
     }
 
+    final class FancyScrollView extends ScrollView {
+        int barTopPad = dp(8);
+        int barBotPad = dp(12);
+        float thumbAlpha = 0f;
+        android.animation.ValueAnimator fadeAnim;
+        final android.graphics.Paint trackPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Paint thumbPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.RectF rect = new android.graphics.RectF();
+        final Runnable hideRun = () -> {
+            if (fadeAnim != null) fadeAnim.cancel();
+            fadeAnim = android.animation.ValueAnimator.ofFloat(thumbAlpha, 0f);
+            fadeAnim.setDuration(320);
+            fadeAnim.setInterpolator(new android.view.animation.DecelerateInterpolator());
+            fadeAnim.addUpdateListener(a -> {
+                thumbAlpha = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            fadeAnim.start();
+        };
+
+        FancyScrollView(Context ctx) {
+            super(ctx);
+            setVerticalScrollBarEnabled(false);
+            setOverScrollMode(OVER_SCROLL_ALWAYS);
+        }
+
+        boolean canScrollNow() {
+            return getChildCount() > 0 && getChildAt(0).getHeight() > getHeight() + dp(6);
+        }
+
+        void wakeThumb() {
+            if (!canScrollNow()) {
+                if (thumbAlpha > 0f) {
+                    thumbAlpha = 0f;
+                    invalidate();
+                }
+                return;
+            }
+            removeCallbacks(hideRun);
+            if (thumbAlpha < 0.98f) {
+                if (fadeAnim != null) fadeAnim.cancel();
+                fadeAnim = android.animation.ValueAnimator.ofFloat(thumbAlpha, 1f);
+                fadeAnim.setDuration(110);
+                fadeAnim.setInterpolator(new android.view.animation.DecelerateInterpolator());
+                fadeAnim.addUpdateListener(a -> {
+                    thumbAlpha = (float) a.getAnimatedValue();
+                    invalidate();
+                });
+                fadeAnim.start();
+            }
+            postDelayed(hideRun, 900);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            removeCallbacks(hideRun);
+            if (fadeAnim != null) fadeAnim.cancel();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+            super.onScrollChanged(l, t, oldl, oldt);
+            if (t != oldt) wakeThumb();
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent ev) {
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE) wakeThumb();
+            return super.dispatchTouchEvent(ev);
+        }
+
+        @Override
+        protected void dispatchDraw(@NonNull android.graphics.Canvas c) {
+            super.dispatchDraw(c);
+            if (thumbAlpha <= 0.01f || getChildCount() == 0) return;
+            int contentH = getChildAt(0).getHeight();
+            int viewH = getHeight();
+            int maxScroll = contentH - viewH;
+            if (maxScroll <= dp(6)) return;
+
+            float trackTop = getScrollY() + barTopPad;
+            float trackBot = getScrollY() + viewH - barBotPad;
+            float trackH = trackBot - trackTop;
+            if (trackH <= dp(24)) return;
+
+            float barW = dp(4);
+            float right = getScrollX() + getWidth() - dp(5);
+            float left = right - barW;
+            float r = barW / 2f;
+
+            int tAlpha = Math.round(0x28 * thumbAlpha);
+            trackPaint.setColor((ink & 0x00ffffff) | (tAlpha << 24));
+            rect.set(left, trackTop, right, trackBot);
+            c.drawRoundRect(rect, r, r, trackPaint);
+
+            float minThumbH = dp(32);
+            float thumbH = Math.max(minThumbH, Math.min(trackH, trackH * ((float) viewH / contentH)));
+            float ratio = Math.max(0f, Math.min(1f, (float) getScrollY() / maxScroll));
+            float thumbTop = trackTop + (trackH - thumbH) * ratio;
+
+            int aAlpha = Math.round(0xd8 * thumbAlpha);
+            thumbPaint.setColor((accent & 0x00ffffff) | (aAlpha << 24));
+            rect.set(left, thumbTop, right, thumbTop + thumbH);
+            c.drawRoundRect(rect, r, r, thumbPaint);
+        }
+    }
+
     int dp(int n) {
         return (int) (n * getResources().getDisplayMetrics().density + .5f);
     }
@@ -96,16 +238,91 @@ public class MainActivity extends Activity {
         return 0;
     }
 
-    android.graphics.drawable.Drawable backdrop() {
-        GradientDrawable.Orientation[] dirs = {
-                GradientDrawable.Orientation.TL_BR,
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                GradientDrawable.Orientation.TR_BL
+    int getGradientDegrees(SharedPreferences p) {
+        if (p.contains("gradientDegrees")) {
+            int d = p.getInt("gradientDegrees", 135);
+            return ((d % 360) + 360) % 360;
+        }
+        int legacy = Math.max(0, Math.min(3, p.getInt("gradientAngle", 0)));
+        return switch (legacy) {
+            case 1 -> 180;
+            case 2 -> 90;
+            case 3 -> 225;
+            default -> 135;
         };
-        int angle = Math.max(0, Math.min(3, getPreferences(0).getInt("gradientAngle", 0)));
+    }
+
+    void setGradientDegrees(SharedPreferences p, int deg) {
+        int norm = ((deg % 360) + 360) % 360;
+        SharedPreferences.Editor ed = p.edit().putInt("gradientDegrees", norm);
+        if (norm == 135) ed.putInt("gradientAngle", 0);
+        else if (norm == 180) ed.putInt("gradientAngle", 1);
+        else if (norm == 90) ed.putInt("gradientAngle", 2);
+        else if (norm == 225) ed.putInt("gradientAngle", 3);
+        ed.apply();
+    }
+
+    android.graphics.drawable.Drawable gradientDrawable(int[] cols, int deg, float cornerPx) {
+        final int[] colors = (cols != null && cols.length >= 2) ? cols.clone() : new int[]{bg, bg2};
+        final int angle = ((deg % 360) + 360) % 360;
+        return new android.graphics.drawable.Drawable() {
+            final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.DITHER_FLAG);
+            final android.graphics.RectF rect = new android.graphics.RectF();
+            android.graphics.LinearGradient shader;
+            int lastL = Integer.MIN_VALUE, lastT = Integer.MIN_VALUE, lastW = -1, lastH = -1;
+
+            @Override
+            public void draw(@NonNull android.graphics.Canvas c) {
+                android.graphics.Rect b = getBounds();
+                int w = b.width(), h = b.height();
+                if (w <= 0 || h <= 0) return;
+                if (shader == null || b.left != lastL || b.top != lastT || w != lastW || h != lastH) {
+                    lastL = b.left;
+                    lastT = b.top;
+                    lastW = w;
+                    lastH = h;
+                    double rad = Math.toRadians(angle);
+                    float ux = (float) Math.sin(rad);
+                    float uy = (float) -Math.cos(rad);
+                    float halfLen = (Math.abs(ux) * w + Math.abs(uy) * h) * 0.5f;
+                    float cx = b.left + w * 0.5f;
+                    float cy = b.top + h * 0.5f;
+                    shader = new android.graphics.LinearGradient(
+                            cx - ux * halfLen, cy - uy * halfLen,
+                            cx + ux * halfLen, cy + uy * halfLen,
+                            colors, null, android.graphics.Shader.TileMode.CLAMP);
+                    paint.setShader(shader);
+                }
+                if (cornerPx > 0) {
+                    rect.set(b);
+                    c.drawRoundRect(rect, cornerPx, cornerPx, paint);
+                } else {
+                    c.drawRect(b, paint);
+                }
+            }
+
+            @Override
+            public void setAlpha(int alpha) {
+                paint.setAlpha(alpha);
+                invalidateSelf();
+            }
+
+            @Override
+            public void setColorFilter(@androidx.annotation.Nullable android.graphics.ColorFilter colorFilter) {
+                paint.setColorFilter(colorFilter);
+                invalidateSelf();
+            }
+
+            @Override
+            public int getOpacity() {
+                return android.graphics.PixelFormat.TRANSLUCENT;
+            }
+        };
+    }
+
+    android.graphics.drawable.Drawable backdrop() {
         int[] cols = (bgGradientColors != null && bgGradientColors.length >= 2) ? bgGradientColors : new int[]{bg, bg2};
-        return new GradientDrawable(dirs[angle], cols);
+        return gradientDrawable(cols, getGradientDegrees(getPreferences(0)), 0f);
     }
 
     android.graphics.drawable.Drawable shape(int color, int r) {
@@ -221,27 +438,115 @@ public class MainActivity extends Activity {
         }
     }
 
+    void ensureWindowHost() {
+        if (windowHost != null) return;
+        windowHost = new FrameLayout(this);
+        backdropView = new View(this);
+        backdropView.setBackground(backdrop());
+        windowHost.addView(backdropView, new FrameLayout.LayoutParams(-1, -1));
+        pageHost = new FrameLayout(this);
+        pageHost.setClipChildren(true);
+        pageHost.setClipToPadding(true);
+        windowHost.addView(pageHost, new FrameLayout.LayoutParams(-1, -1));
+        super.setContentView(windowHost);
+    }
+
     @Override
     public void setContentView(View content) {
+        ensureWindowHost();
         applyPressFeedback(content);
         if (style() != 1) {
             glassSource = null;
-            super.setContentView(content);
         } else {
-            FrameLayout frame = new FrameLayout(this);
-            glassSource = new View(this);
-            glassSource.setBackground(backdrop());
-            frame.addView(glassSource, new FrameLayout.LayoutParams(-1, -1));
-            content.setBackgroundColor(Color.TRANSPARENT);
-            frame.addView(content, new FrameLayout.LayoutParams(-1, -1));
-            super.setContentView(frame);
-            bindGlass(frame);
+            glassSource = backdropView;
         }
-        if (animateModeChange) {
-            animateModeChange = false;
-            content.setAlpha(0f);
-            content.setTranslationY(dp(8));
-            content.animate().alpha(1f).translationY(0f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        content.setBackgroundColor(Color.TRANSPARENT);
+        if (style() == 1) bindGlass(content);
+
+        View outgoing = null;
+        for (int i = pageHost.getChildCount() - 1; i >= 0; i--) {
+            View child = pageHost.getChildAt(i);
+            if (child == content) continue;
+            if (outgoing == null && child.getVisibility() == View.VISIBLE) {
+                outgoing = child;
+            } else {
+                child.animate().cancel();
+                pageHost.removeViewAt(i);
+            }
+        }
+
+        if (content.getParent() != pageHost) {
+            if (content.getParent() instanceof ViewGroup oldParent) {
+                oldParent.removeView(content);
+            }
+            pageHost.addView(content, new FrameLayout.LayoutParams(-1, -1));
+        }
+
+        int pDir = pendingPageAnim;
+        pendingPageAnim = 0;
+        boolean mAnim = animateModeChange;
+        animateModeChange = false;
+
+        if (outgoing != null && pDir != 0) {
+            final View outView = outgoing;
+            outView.animate().cancel();
+            content.animate().cancel();
+            float w = Math.max(1f, pageHost.getWidth() > 0 ? pageHost.getWidth() : getResources().getDisplayMetrics().widthPixels);
+            android.view.animation.PathInterpolator ease = new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f);
+            if (pDir > 0) {
+                outView.animate()
+                        .translationX(-w * 0.24f)
+                        .alpha(0f)
+                        .setDuration(240)
+                        .setInterpolator(ease)
+                        .withEndAction(() -> {
+                            outView.setTranslationX(0f);
+                            outView.setAlpha(1f);
+                            pageHost.removeView(outView);
+                        })
+                        .start();
+                content.setTranslationX(w * 0.32f);
+                content.setAlpha(0f);
+                content.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setDuration(280)
+                        .setInterpolator(ease)
+                        .start();
+            } else {
+                outView.bringToFront();
+                outView.animate()
+                        .translationX(w * 0.32f)
+                        .alpha(0f)
+                        .setDuration(220)
+                        .setInterpolator(ease)
+                        .withEndAction(() -> {
+                            outView.setTranslationX(0f);
+                            outView.setAlpha(1f);
+                            pageHost.removeView(outView);
+                        })
+                        .start();
+                content.setTranslationX(-w * 0.24f);
+                content.setAlpha(0f);
+                content.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setDuration(260)
+                        .setInterpolator(ease)
+                        .start();
+            }
+        } else {
+            if (outgoing != null) {
+                outgoing.animate().cancel();
+                pageHost.removeView(outgoing);
+            }
+            content.setTranslationX(0f);
+            content.setAlpha(1f);
+            if (mAnim) {
+                content.setAlpha(0f);
+                content.setTranslationY(dp(8));
+                content.animate().alpha(1f).translationY(0f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            }
         }
     }
 
@@ -280,12 +585,62 @@ public class MainActivity extends Activity {
         }
     }
 
+    void setupEdgeToEdge() {
+        Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+        }
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 28) {
+            w.setNavigationBarDividerColor(Color.TRANSPARENT);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(lp);
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            w.setNavigationBarContrastEnforced(false);
+            w.setStatusBarContrastEnforced(false);
+        }
+    }
+
     @Override
     public void onCreate(Bundle b) {
         super.onCreate(b);
+        setupEdgeToEdge();
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
+            int top, bottom, left, right;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets sb = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                top = sb.top;
+                bottom = sb.bottom;
+                left = sb.left;
+                right = sb.right;
+            } else {
+                top = insets.getSystemWindowInsetTop();
+                bottom = insets.getSystemWindowInsetBottom();
+                left = insets.getSystemWindowInsetLeft();
+                right = insets.getSystemWindowInsetRight();
+            }
+            if (top != insetTop || bottom != insetBottom || left != insetLeft || right != insetRight) {
+                insetTop = top;
+                insetBottom = bottom;
+                insetLeft = left;
+                insetRight = right;
+                v.post(() -> {
+                    if (editing) appearance();
+                    else show();
+                });
+            }
+            return insets;
+        });
         getPreferences(0).edit().putInt("style", 0).putBoolean("glass", false).remove("font").remove("spacing").remove("radius").apply();
         changesPage = getIntent().getBooleanExtra("changes", false);
         loadTheme();
+        ensureWindowHost();
         Worker.setup(this);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 101);
@@ -326,6 +681,7 @@ public class MainActivity extends Activity {
         if (intent.getBooleanExtra("changes", false)) {
             changesPage = true;
             editing = false;
+            pendingPageAnim = 1;
             show();
         }
     }
@@ -351,21 +707,153 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         if (editing || changesPage) return super.dispatchTouchEvent(e);
-        if (e.getAction() == MotionEvent.ACTION_DOWN) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
             x = e.getX();
             y = e.getY();
+            draggingSchedule = false;
+            dragBaseX = 0f;
             pullTop = scheduleScroll == null || !scheduleScroll.canScrollVertically(-1);
-        }
-        if (e.getAction() == MotionEvent.ACTION_UP) {
+        } else if (action == MotionEvent.ACTION_MOVE) {
             float dx = e.getX() - x, dy = e.getY() - y;
-            if (Math.abs(dx) > dp(70) && Math.abs(dx) > Math.abs(dy) * 1.5) {
-                day = week ? day.plusWeeks(dx < 0 ? 1 : -1) : day.plusDays(dx < 0 ? 1 : -1);
-                show();
+            if (!draggingSchedule && schedulePage != null && scheduleStage != null
+                    && Math.abs(dx) > dp(20) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                draggingSchedule = true;
+                schedulePage.animate().cancel();
+                dragBaseX = schedulePage.getTranslationX();
+                clearDragNeighbors(null);
+                for (int i = scheduleStage.getChildCount() - 1; i >= 0; i--) {
+                    View child = scheduleStage.getChildAt(i);
+                    if (child != schedulePage) {
+                        child.animate().cancel();
+                        scheduleStage.removeViewAt(i);
+                    }
+                }
+                MotionEvent cancel = MotionEvent.obtain(e);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            if (draggingSchedule && schedulePage != null && scheduleStage != null) {
+                float width = Math.max(1f, scheduleStage.getWidth() > 0
+                        ? scheduleStage.getWidth() : getResources().getDisplayMetrics().widthPixels);
+                float totalDx = Math.max(-width, Math.min(width, dragBaseX + dx));
+                schedulePage.animate().cancel();
+                schedulePage.setTranslationX(totalDx);
+                schedulePage.setAlpha(1f);
+
+                int dir = totalDx < -1f ? 1 : (totalDx > 1f ? -1 : 0);
+                if (dir != 0) {
+                    FancyScrollView neighbor = dir > 0 ? dragNextPage : dragPrevPage;
+                    FancyScrollView other = dir > 0 ? dragPrevPage : dragNextPage;
+                    if (other != null) other.setVisibility(View.GONE);
+                    if (neighbor == null) {
+                        neighbor = buildSchedulePage(shiftDay(day, week, dir));
+                        applyPressFeedback(neighbor);
+                        scheduleStage.addView(neighbor, new FrameLayout.LayoutParams(-1, -1));
+                        if (dir > 0) dragNextPage = neighbor;
+                        else dragPrevPage = neighbor;
+                    }
+                    neighbor.animate().cancel();
+                    neighbor.setVisibility(View.VISIBLE);
+                    neighbor.setTranslationX(totalDx + dir * width);
+                    neighbor.setAlpha(1f);
+                } else {
+                    if (dragPrevPage != null) dragPrevPage.setVisibility(View.GONE);
+                    if (dragNextPage != null) dragNextPage.setVisibility(View.GONE);
+                }
                 return true;
             }
-            if (dy > dp(75) && Math.abs(dy) > Math.abs(dx) * 2 && pullTop) {
-                sync();
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            float dx = e.getX() - x, dy = e.getY() - y;
+            if (draggingSchedule) {
+                draggingSchedule = false;
+                float width = Math.max(1f, scheduleStage != null && scheduleStage.getWidth() > 0
+                        ? scheduleStage.getWidth() : getResources().getDisplayMetrics().widthPixels);
+                float totalDx = Math.max(-width, Math.min(width, dragBaseX + dx));
+                int dir = totalDx < 0 ? 1 : -1;
+                FancyScrollView neighbor = dir > 0 ? dragNextPage : dragPrevPage;
+                android.view.animation.PathInterpolator ease = new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f);
+
+                if (action == MotionEvent.ACTION_UP && Math.abs(totalDx) > dp(65) && schedulePage != null && scheduleStage != null) {
+                    if (neighbor == null) {
+                        neighbor = buildSchedulePage(shiftDay(day, week, dir));
+                        applyPressFeedback(neighbor);
+                        scheduleStage.addView(neighbor, new FrameLayout.LayoutParams(-1, -1));
+                        neighbor.setTranslationX(totalDx + dir * width);
+                    }
+                    clearDragNeighbors(neighbor);
+                    dragPrevPage = null;
+                    dragNextPage = null;
+
+                    final View outgoing = schedulePage;
+                    final FancyScrollView incoming = neighbor;
+                    day = shiftDay(day, week, dir);
+                    schedulePage = incoming;
+                    scheduleScroll = incoming;
+
+                    float outTarget = -dir * width;
+                    float remainFrac = Math.max(0.25f, Math.min(1f, Math.abs(outTarget - totalDx) / width));
+                    long dur = Math.max(140L, Math.round(280 * remainFrac));
+
+                    outgoing.animate().cancel();
+                    outgoing.animate()
+                            .translationX(outTarget)
+                            .alpha(1f)
+                            .setDuration(dur)
+                            .setInterpolator(ease)
+                            .withEndAction(() -> scheduleStage.removeView(outgoing))
+                            .start();
+
+                    incoming.animate().cancel();
+                    incoming.setVisibility(View.VISIBLE);
+                    incoming.setAlpha(1f);
+                    incoming.animate()
+                            .translationX(0f)
+                            .alpha(1f)
+                            .setDuration(dur)
+                            .setInterpolator(ease)
+                            .start();
+                } else {
+                    if (schedulePage != null) {
+                        schedulePage.animate().cancel();
+                        schedulePage.animate()
+                                .translationX(0f)
+                                .alpha(1f)
+                                .setDuration(240)
+                                .setInterpolator(ease)
+                                .start();
+                    }
+                    if (neighbor != null && scheduleStage != null) {
+                        final FancyScrollView cancelNeighbor = neighbor;
+                        clearDragNeighbors(cancelNeighbor);
+                        dragPrevPage = null;
+                        dragNextPage = null;
+                        cancelNeighbor.animate().cancel();
+                        cancelNeighbor.animate()
+                                .translationX(dir * width)
+                                .setDuration(240)
+                                .setInterpolator(ease)
+                                .withEndAction(() -> scheduleStage.removeView(cancelNeighbor))
+                                .start();
+                    } else {
+                        clearDragNeighbors(null);
+                    }
+                }
                 return true;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                if (Math.abs(dx) > dp(70) && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                    int dir = dx < 0 ? 1 : -1;
+                    pendingScheduleDir = dir;
+                    day = shiftDay(day, week, dir);
+                    show();
+                    return true;
+                }
+                if (dy > dp(75) && Math.abs(dy) > Math.abs(dx) * 2 && pullTop) {
+                    sync();
+                    return true;
+                }
             }
         }
         return super.dispatchTouchEvent(e);
@@ -455,6 +943,99 @@ public class MainActivity extends Activity {
         return v;
     }
 
+    void clearDragNeighbors(View keep) {
+        if (dragPrevPage != null && dragPrevPage != keep) {
+            dragPrevPage.animate().cancel();
+            if (scheduleStage != null) scheduleStage.removeView(dragPrevPage);
+            dragPrevPage = null;
+        }
+        if (dragNextPage != null && dragNextPage != keep) {
+            dragNextPage.animate().cancel();
+            if (scheduleStage != null) scheduleStage.removeView(dragNextPage);
+            dragNextPage = null;
+        }
+    }
+
+    FancyScrollView buildSchedulePage(LocalDate targetDay) {
+        LocalDate curDay = studyDay(targetDay);
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(dp(20) + insetLeft, dp(4), dp(20) + insetRight, insetBottom + dp(20));
+
+        FancyScrollView sc = new FancyScrollView(this);
+        sc.barTopPad = dp(8);
+        sc.barBotPad = Math.max(dp(12), insetBottom + dp(12));
+        sc.setFillViewport(true);
+        sc.setClipToPadding(false);
+        sc.setVerticalFadingEdgeEnabled(true);
+        sc.setFadingEdgeLength(dp(18));
+        sc.addView(container);
+
+        LocalDate start = curDay.minusDays(curDay.getDayOfWeek().getValue() - 1);
+        if (week) {
+            LinearLayout range = new LinearLayout(this);
+            range.setGravity(Gravity.CENTER_VERTICAL);
+            View prev = chevronButton(false, "Предыдущая неделя", () -> {
+                pendingScheduleDir = -1;
+                day = shiftDay(day, true, -1);
+                show();
+            }), next = chevronButton(true, "Следующая неделя", () -> {
+                pendingScheduleDir = 1;
+                day = shiftDay(day, true, 1);
+                show();
+            });
+            range.addView(prev, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru"));
+            TextView dates = txt(start.format(fmt) + " — " + start.plusDays(5).format(fmt), 14, ink);
+            dates.setGravity(Gravity.CENTER);
+            range.addView(dates, new LinearLayout.LayoutParams(0, -2, 1));
+            range.addView(next, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            add(container, range);
+
+            LinearLayout nav = new LinearLayout(this);
+            final TextView[] dayBtns = new TextView[6];
+            final int[] dayHeaderIndex = new int[6];
+            String[] shortDays = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб"};
+            for (int i = 0; i < 6; i++) {
+                final int dayIdx = i;
+                final LocalDate d = start.plusDays(i);
+                TextView t = txt(shortDays[i] + "\n" + d.getDayOfMonth(), 15, d.equals(curDay) ? contrast(accent) : ink);
+                t.setTextColor(d.equals(curDay) ? contrast(accent) : ink);
+                t.setSelected(d.equals(curDay));
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(0, dp(9), 0, dp(9));
+                t.setBackground(shape(d.equals(curDay) ? accent : card, 14));
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+                p.setMargins(2, 0, 2, 0);
+                nav.addView(t, p);
+                dayBtns[i] = t;
+                t.setOnClickListener(v -> {
+                    day = d;
+                    for (int j = 0; j < 6; j++) {
+                        boolean sel = j == dayIdx;
+                        dayBtns[j].setSelected(sel);
+                        dayBtns[j].setTextColor(sel ? contrast(accent) : ink);
+                        dayBtns[j].setBackground(shape(sel ? accent : card, 14));
+                    }
+                    int targetIdx = dayHeaderIndex[dayIdx];
+                    if (targetIdx >= 0 && targetIdx < container.getChildCount()) {
+                        View target = container.getChildAt(targetIdx);
+                        sc.smoothScrollTo(0, Math.max(0, target.getTop() - dp(4)));
+                    }
+                });
+            }
+            add(container, nav);
+            for (int i = 0; i < 6; i++) {
+                dayHeaderIndex[i] = container.getChildCount();
+                renderInto(container, start.plusDays(i));
+            }
+        } else {
+            renderInto(container, curDay);
+        }
+        add(container, txt(busy ? "Обновление…" : Data.prefs(this).getString("status", "Нет загруженного расписания"), 12, 0xffaeb4c3));
+        return sc;
+    }
+
     void show() {
         if (editing) {
             refreshPreview();
@@ -465,91 +1046,198 @@ public class MainActivity extends Activity {
             return;
         }
         loadTheme();
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(16), dp(20), dp(20));
-        LinearLayout refreshRow = new LinearLayout(this);
-        refreshRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        if (busy) {
-            LinearLayout state = new LinearLayout(this);
-            state.setGravity(Gravity.CENTER_VERTICAL);
-            state.setPadding(dp(12), dp(8), dp(12), dp(8));
-            ProgressBar spinner = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
-            spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(accent));
-            state.addView(spinner, new LinearLayout.LayoutParams(dp(20), dp(20)));
-            TextView caption = txt("  Обновление", 14, muted);
-            state.addView(caption);
-            refreshRow.addView(state);
+        clearDragNeighbors(null);
+
+        boolean reuseShell = pendingPageAnim == 0
+                && scheduleShell != null
+                && pageHost != null
+                && scheduleShell.getParent() == pageHost
+                && pageHost.indexOfChild(scheduleShell) == pageHost.getChildCount() - 1
+                && scheduleShell.isAttachedToWindow()
+                && scheduleTopBox != null
+                && scheduleStage != null;
+        if (!reuseShell) {
+            scheduleShell = new LinearLayout(this);
+            scheduleShell.setOrientation(LinearLayout.VERTICAL);
+            scheduleTopBox = new LinearLayout(this);
+            scheduleTopBox.setOrientation(LinearLayout.VERTICAL);
+            scheduleStage = new FrameLayout(this);
+            scheduleStage.setClipChildren(true);
+            scheduleStage.setClipToPadding(true);
+            scheduleShell.addView(scheduleTopBox, new LinearLayout.LayoutParams(-1, -2));
+            scheduleShell.addView(scheduleStage, new LinearLayout.LayoutParams(-1, 0, 1));
+            schedulePage = null;
         }
-        if (busy) add(root, refreshRow);
+        scheduleShell.setBackgroundColor(Color.TRANSPARENT);
+        scheduleTopBox.removeAllViews();
+        scheduleTopBox.setPadding(dp(20) + insetLeft, insetTop + dp(10), dp(20) + insetRight, dp(4));
+
+        FrameLayout groupRow = new FrameLayout(this);
+        groupRow.setMinimumHeight(dp(32));
         TextView group = txt("ОГБ-21-3", 22, accent);
         group.setGravity(Gravity.CENTER);
         group.setTypeface(null, android.graphics.Typeface.BOLD);
-        add(root, group);
+        groupRow.addView(group, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        if (busy) {
+            LinearLayout state = new LinearLayout(this);
+            state.setOrientation(LinearLayout.HORIZONTAL);
+            state.setGravity(Gravity.CENTER_VERTICAL);
+            state.setPadding(dp(8), dp(4), dp(9), dp(4));
+            state.setBackground(shape(tone(card, accent, 0.14f), 14));
+            View spinner = new View(this) {
+                final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                final android.graphics.RectF arc = new android.graphics.RectF();
+                float angle = 0f;
+                android.animation.ValueAnimator anim;
+
+                {
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                }
+
+                @Override
+                protected void onAttachedToWindow() {
+                    super.onAttachedToWindow();
+                    if (anim == null) {
+                        anim = android.animation.ValueAnimator.ofFloat(0f, 360f);
+                        anim.setDuration(850);
+                        anim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                        anim.setInterpolator(new android.view.animation.LinearInterpolator());
+                        anim.addUpdateListener(a -> {
+                            angle = (float) a.getAnimatedValue();
+                            invalidate();
+                        });
+                    }
+                    if (!anim.isStarted()) anim.start();
+                }
+
+                @Override
+                protected void onDetachedFromWindow() {
+                    if (anim != null) anim.cancel();
+                    super.onDetachedFromWindow();
+                }
+
+                @Override
+                protected void onDraw(@NonNull android.graphics.Canvas c) {
+                    float w = getWidth(), h = getHeight();
+                    if (w <= 0 || h <= 0) return;
+                    float stroke = dp(2);
+                    p.setStrokeWidth(stroke);
+                    float pad = stroke / 2f + dp(1);
+                    arc.set(pad, pad, w - pad, h - pad);
+                    if (arc.width() <= 0 || arc.height() <= 0) return;
+                    p.setColor((accent & 0x00ffffff) | 0x33000000);
+                    c.drawOval(arc, p);
+                    p.setColor(accent);
+                    c.drawArc(arc, angle - 90f, 240f, false, p);
+                }
+            };
+            LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+            spLp.rightMargin = dp(5);
+            state.addView(spinner, spLp);
+            TextView label = txt("Обновление", 11, ink);
+            label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 11);
+            label.setSingleLine(true);
+            state.addView(label);
+            groupRow.addView(state, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
+        }
+        add(scheduleTopBox, groupRow);
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading = txt("Расписание", 30, -1);
         head.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
         head.addView(navIcon("history", "Изменения", () -> {
             changesPage = true;
+            pendingPageAnim = 1;
             showChanges();
         }, Data.prefs(this).getInt("unread", 0)));
         head.addView(headerIcon(false, this::sync));
         head.addView(headerIcon(true, () -> {
             savedAppearanceScrollY = 0;
+            pendingPageAnim = 1;
             appearance();
         }));
-        add(root, head);
-        add(root, modeSwitch());
-        LocalDate start = day.minusDays(day.getDayOfWeek().getValue() - 1);
-        if (week) {
-            LinearLayout range = new LinearLayout(this);
-            range.setGravity(Gravity.CENTER_VERTICAL);
-            View prev = chevronButton(false, "Предыдущая неделя", () -> {
-                day = day.minusWeeks(1);
-                show();
-            }), next = chevronButton(true, "Следующая неделя", () -> {
-                day = day.plusWeeks(1);
-                show();
-            });
-            range.addView(prev, new LinearLayout.LayoutParams(dp(40), dp(40)));
-            java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru"));
-            TextView dates = txt(start.format(fmt) + " — " + start.plusDays(6).format(fmt), 14, ink);
-            dates.setGravity(Gravity.CENTER);
-            range.addView(dates, new LinearLayout.LayoutParams(0, -2, 1));
-            range.addView(next, new LinearLayout.LayoutParams(dp(40), dp(40)));
-            add(root, range);
-            LinearLayout nav = new LinearLayout(this);
-            for (int i = 0; i < 7; i++) {
-                LocalDate d = start.plusDays(i);
-                TextView t = txt(new String[]{"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"}[i] + "\n" + d.getDayOfMonth(), 15, d.equals(day) ? contrast(accent) : ink);
-                t.setTextColor(d.equals(day) ? contrast(accent) : ink);
-                t.setSelected(d.equals(day));
-                t.setGravity(Gravity.CENTER);
-                t.setPadding(0, dp(9), 0, dp(9));
-                t.setBackground(shape(d.equals(day) ? accent : card, 14));
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-                p.setMargins(2, 0, 2, 0);
-                nav.addView(t, p);
-                t.setOnClickListener(v -> {
-                    day = d;
-                    show();
-                });
-            }
-            add(root, nav);
-            for (int i = 0; i < 7; i++) render(start.plusDays(i));
-        } else {
-            render(day);
-        }
-        add(root, txt(busy ? "Обновление…" : Data.prefs(this).getString("status", "Нет загруженного расписания"), 12, 0xffaeb4c3));
-        ScrollView sc = new ScrollView(this);
-        sc.setFillViewport(true);
-        sc.setVerticalFadingEdgeEnabled(true);
-        sc.setFadingEdgeLength(dp(22));
-        sc.setBackground(backdrop());
+        add(scheduleTopBox, head);
+        add(scheduleTopBox, modeSwitch());
+        if (reuseShell) applyPressFeedback(scheduleTopBox);
+
+        day = studyDay(day);
+        FancyScrollView sc = buildSchedulePage(day);
+        root = (LinearLayout) sc.getChildAt(0);
         scheduleScroll = sc;
-        sc.addView(root);
-        setContentView(sc);
+
+        View outgoing = schedulePage;
+        int dir = pendingScheduleDir;
+        pendingScheduleDir = 0;
+        boolean fadeMode = animateModeChange;
+        animateModeChange = false;
+
+        for (int i = scheduleStage.getChildCount() - 1; i >= 0; i--) {
+            View child = scheduleStage.getChildAt(i);
+            if (child != outgoing) {
+                child.animate().cancel();
+                scheduleStage.removeViewAt(i);
+            }
+        }
+
+        scheduleStage.addView(sc, new FrameLayout.LayoutParams(-1, -1));
+        schedulePage = sc;
+        if (reuseShell) applyPressFeedback(sc);
+
+        if (reuseShell && outgoing != null && outgoing != sc && (dir != 0 || fadeMode)) {
+            outgoing.animate().cancel();
+            android.view.animation.PathInterpolator ease = new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f);
+            if (dir != 0) {
+                float w = Math.max(1f, scheduleStage.getWidth() > 0
+                        ? scheduleStage.getWidth() : getResources().getDisplayMetrics().widthPixels);
+                float curX = outgoing.getTranslationX();
+                if (dir > 0 && curX < -w) curX = -w;
+                if (dir < 0 && curX > w) curX = w;
+                float outTarget = -dir * w;
+                float inStart = curX + dir * w;
+                float remainFrac = Math.max(0.35f, Math.min(1f, Math.abs(outTarget - curX) / w));
+                long dur = Math.max(160L, Math.round(290 * remainFrac));
+                outgoing.animate()
+                        .translationX(outTarget)
+                        .alpha(0.9f)
+                        .setDuration(dur)
+                        .setInterpolator(ease)
+                        .withEndAction(() -> scheduleStage.removeView(outgoing))
+                        .start();
+                sc.setTranslationX(inStart);
+                sc.setAlpha(1f);
+                sc.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setDuration(dur)
+                        .setInterpolator(ease)
+                        .start();
+            } else {
+                outgoing.animate()
+                        .alpha(0f)
+                        .translationY(-dp(8))
+                        .setDuration(180)
+                        .setInterpolator(ease)
+                        .withEndAction(() -> scheduleStage.removeView(outgoing))
+                        .start();
+                sc.setAlpha(0f);
+                sc.setTranslationY(dp(14));
+                sc.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(260)
+                        .setInterpolator(ease)
+                        .start();
+            }
+        } else if (outgoing != null && outgoing != sc) {
+            outgoing.animate().cancel();
+            scheduleStage.removeView(outgoing);
+        }
+
+        if (!reuseShell) {
+            setContentView(scheduleShell);
+        }
     }
 
     View modeSwitch() {
@@ -581,7 +1269,7 @@ public class MainActivity extends Activity {
             tab.setOnClickListener(v -> {
                 if (week == weekly) return;
                 week = weekly;
-                if (!weekly) day = Data.today();
+                if (!weekly) day = studyDay(Data.today());
                 animateModeChange = true;
                 show();
             });
@@ -595,7 +1283,7 @@ public class MainActivity extends Activity {
         p.edit().putInt("unread", 0).apply();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20), dp(74), dp(20), dp(28));
+        page.setPadding(dp(20) + insetLeft, insetTop + dp(70), dp(20) + insetRight, insetBottom + dp(28));
         page.setClipToPadding(false);
         add(page, txt("Изменения", 30, -1));
         add(page, txt(busy ? "Проверяем расписание…" : p.getString("status", "Проверок пока нет"), 14, muted));
@@ -622,7 +1310,9 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         }
-        ScrollView sc = new ScrollView(this);
+        FancyScrollView sc = new FancyScrollView(this);
+        sc.barTopPad = insetTop + dp(74);
+        sc.barBotPad = Math.max(dp(12), insetBottom + dp(12));
         sc.setFillViewport(true);
         sc.setClipToPadding(false);
         sc.addView(page);
@@ -630,9 +1320,10 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(20), dp(14), dp(20), dp(10));
+        header.setPadding(dp(20) + insetLeft, insetTop + dp(12), dp(20) + insetRight, dp(10));
         header.addView(backPill("Расписание", () -> {
             changesPage = false;
+            pendingPageAnim = -1;
             show();
         }));
 
@@ -1165,14 +1856,34 @@ public class MainActivity extends Activity {
         muted = cardDark ? 0xffc7c9d4 : 0xff555555;
 
         persistResolvedColors(p);
-        getWindow().setStatusBarColor(bg);
-        getWindow().setNavigationBarColor(bg2);
-        if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
-        if (Build.VERSION.SDK_INT >= 28) getWindow().setNavigationBarDividerColor(bg2);
-        int flags = 0;
-        if (contrast(bg) != -1) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (contrast(bg2) != -1) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        getWindow().getDecorView().setSystemUiVisibility(flags);
+        Window w = getWindow();
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) {
+            w.setNavigationBarContrastEnforced(false);
+            w.setStatusBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= 28) w.setNavigationBarDividerColor(Color.TRANSPARENT);
+        boolean lightTop = contrast(bg) != -1;
+        boolean lightBottom = contrast(bg2) != -1;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController wic = w.getInsetsController();
+            if (wic != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                int val = (lightTop ? WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0)
+                        | (lightBottom ? WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0);
+                wic.setSystemBarsAppearance(val, mask);
+            }
+        } else {
+            int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            if (lightTop) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (lightBottom) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            w.getDecorView().setSystemUiVisibility(flags);
+        }
+        w.getDecorView().setBackground(backdrop());
+        if (backdropView != null) backdropView.setBackground(backdrop());
     }
 
     void selectThemeMode(int mode) {
@@ -1356,12 +2067,12 @@ public class MainActivity extends Activity {
 
     FrameLayout buildFrostedScrollScreen(ScrollView scroll, View header, boolean trackAppearanceRefs) {
         FrameLayout screen = new FrameLayout(this);
-        screen.setBackground(backdrop());
+        screen.setBackgroundColor(Color.TRANSPARENT);
         if (trackAppearanceRefs) appearanceRoot = screen;
 
         screen.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
-        final int topH = dp(86);
+        final int topH = insetTop + dp(82);
         final BlurHelper blurHelper = Build.VERSION.SDK_INT >= 31 ? new BlurHelper() : null;
         View blurOverlay = new View(this) {
             final android.graphics.Paint tintPaint = new android.graphics.Paint();
@@ -1381,8 +2092,8 @@ public class MainActivity extends Activity {
                     try {
                         int save = c.saveLayer(0, 0, w, h, null);
                         blurHelper.drawBlurredScrollTop(c, w, h, dp(14), backdrop(), scroll, screen.getHeight());
-                        int bgAlphaHi = (bg & 0x00ffffff) | 0x8c000000;
-                        int bgAlphaMid = (bg & 0x00ffffff) | 0x44000000;
+                        int bgAlphaHi = (bg & 0x00ffffff) | 0x84000000;
+                        int bgAlphaMid = (bg & 0x00ffffff) | 0x3c000000;
                         int bgAlphaZero = (bg & 0x00ffffff);
                         tintPaint.setShader(new android.graphics.LinearGradient(
                                 0, 0, 0, h,
@@ -1401,8 +2112,8 @@ public class MainActivity extends Activity {
                         inBlurDraw = false;
                     }
                 } else {
-                    int bgTop = (bg & 0x00ffffff) | 0xf0000000;
-                    int bgMid = (bg & 0x00ffffff) | 0xa8000000;
+                    int bgTop = (bg & 0x00ffffff) | 0xd8000000;
+                    int bgMid = (bg & 0x00ffffff) | 0x84000000;
                     int bgZero = (bg & 0x00ffffff);
                     tintPaint.setShader(new android.graphics.LinearGradient(
                             0, 0, 0, h,
@@ -1424,15 +2135,15 @@ public class MainActivity extends Activity {
                 int w = getWidth(), h = getHeight();
                 if (w <= 0 || h <= 0) return;
                 int c0 = (bg2 & 0x00ffffff);
-                int c1 = (bg2 & 0x00ffffff) | 0xd8000000;
+                int c1 = (bg2 & 0x00ffffff) | 0x48000000;
                 p.setShader(new android.graphics.LinearGradient(0, 0, 0, h, c0, c1, android.graphics.Shader.TileMode.CLAMP));
                 c.drawRect(0, 0, w, h, p);
             }
         };
         if (trackAppearanceRefs) appearanceBottomFade = bottomFade;
-        screen.addView(bottomFade, new FrameLayout.LayoutParams(-1, dp(26), Gravity.BOTTOM));
+        screen.addView(bottomFade, new FrameLayout.LayoutParams(-1, insetBottom + dp(20), Gravity.BOTTOM));
 
-        screen.addView(header, new FrameLayout.LayoutParams(-1, dp(68), Gravity.TOP));
+        screen.addView(header, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         scroll.getViewTreeObserver().addOnScrollChangedListener(blurOverlay::invalidate);
         return screen;
@@ -1440,48 +2151,82 @@ public class MainActivity extends Activity {
 
     void refreshPreview() {
         loadTheme();
-        if (appearanceRoot != null) appearanceRoot.setBackground(backdrop());
+        if (appearanceRoot != null) appearanceRoot.setBackgroundColor(Color.TRANSPARENT);
         if (appearanceBlurHeader != null) appearanceBlurHeader.invalidate();
         if (appearanceBottomFade != null) appearanceBottomFade.invalidate();
         if (preview == null) return;
         preview.removeAllViews();
         preview.setBackgroundColor(Color.TRANSPARENT);
         SharedPreferences p = getPreferences(0);
-        add(preview, txt("Предпросмотр · " + currentThemeSummary(), 13, accent));
+        int radius = p.getInt("radius", 22);
 
-        int pad = 6 + p.getInt("spacing", 50) / 5;
+        TextView cap = txt("Предпросмотр · " + currentThemeSummary(), 12, accent);
+        cap.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(-1, -2);
+        capLp.bottomMargin = dp(4);
+        preview.addView(cap, capLp);
+
         LinearLayout sample = new LinearLayout(this);
         sample.setOrientation(LinearLayout.VERTICAL);
-        sample.setPadding(dp(pad), dp(pad), dp(pad), dp(pad));
-        sample.setBackground(shape(card, p.getInt("radius", 22)));
-        add(sample, txt("2 пара  •  10:10–11:40", 13, accent));
-        add(sample, txt("История государственного и муниципального управления", 18, -1));
-        add(sample, txt("Севастьянов С. А.  ·  401Ц", 14, secondaryAccent));
-        add(preview, sample);
+        sample.setPadding(dp(11), dp(7), dp(11), dp(7));
+        sample.setBackground(shape(card, radius));
+        sample.addView(txt("2 пара  •  10:10–11:40", 11, accent));
+        TextView sampleTitle = txt("История государственного и муниципального управления", 14, -1);
+        sampleTitle.setSingleLine(true);
+        sampleTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sample.addView(sampleTitle);
+        TextView sampleMeta = txt("Севастьянов С. А.  ·  401Ц", 11, secondaryAccent);
+        sampleMeta.setSingleLine(true);
+        sampleMeta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sample.addView(sampleMeta);
+        LinearLayout.LayoutParams sampleLp = new LinearLayout.LayoutParams(-1, -2);
+        sampleLp.bottomMargin = dp(5);
+        preview.addView(sample, sampleLp);
+
+        LinearLayout pairRow = new LinearLayout(this);
+        pairRow.setOrientation(LinearLayout.HORIZONTAL);
 
         boolean hlPractice = p.getBoolean("highlightPractice", true);
         int pCol = resolvedPracticeAccent();
         LinearLayout practical = new LinearLayout(this);
         practical.setOrientation(LinearLayout.VERTICAL);
-        practical.setPadding(dp(pad), dp(pad), dp(pad), dp(pad));
+        practical.setPadding(dp(10), dp(6), dp(10), dp(6));
         practical.setBackground(hlPractice
                 ? highlightShape(pCol, bagsu() && p.getInt("practiceColorCustom", 0) == 0)
-                : shape(card, p.getInt("radius", 22)));
-        add(practical, txt("3 пара  •  12:30–14:00  Практическое занятие", 13, hlPractice ? pCol : accent));
-        add(practical, txt("Самоменеджмент", 17, -1));
-        add(preview, practical);
+                : shape(card, radius));
+        TextView pHead = txt("3 пара · Практика", 11, hlPractice ? pCol : accent);
+        pHead.setSingleLine(true);
+        pHead.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        practical.addView(pHead);
+        TextView pTitle = txt("Самоменеджмент", 13, -1);
+        pTitle.setSingleLine(true);
+        pTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        practical.addView(pTitle);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(0, -2, 1);
+        pLp.rightMargin = dp(4);
+        pairRow.addView(practical, pLp);
 
         boolean hlCredit = p.getBoolean("highlightCredit", true);
         int cCol = resolvedCreditAccent();
         LinearLayout credit = new LinearLayout(this);
         credit.setOrientation(LinearLayout.VERTICAL);
-        credit.setPadding(dp(pad), dp(pad), dp(pad), dp(pad));
+        credit.setPadding(dp(10), dp(6), dp(10), dp(6));
         credit.setBackground(hlCredit
                 ? highlightShape(cCol, false)
-                : shape(card, p.getInt("radius", 22)));
-        add(credit, txt("4 пара  •  14:10–15:40  Зачёт", 13, hlCredit ? cCol : accent));
-        add(credit, txt("Философия", 17, -1));
-        add(preview, credit);
+                : shape(card, radius));
+        TextView cHead = txt("4 пара · Зачёт", 11, hlCredit ? cCol : accent);
+        cHead.setSingleLine(true);
+        cHead.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        credit.addView(cHead);
+        TextView cTitle = txt("Философия", 13, -1);
+        cTitle.setSingleLine(true);
+        cTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        credit.addView(cTitle);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, -2, 1);
+        cLp.leftMargin = dp(4);
+        pairRow.addView(credit, cLp);
+
+        preview.addView(pairRow);
     }
 
     String currentThemeSummary() {
@@ -1667,48 +2412,79 @@ public class MainActivity extends Activity {
         return box;
     }
 
-    void appearance() {
-        editing = true;
-        loadTheme();
-        SharedPreferences p = getPreferences(0);
-        int themeMode = getThemeMode(p);
-        boolean dark = isDarkTheme(p);
-        int bgStyle = getBgStyle(p);
-        int paletteMode = getPaletteMode(p);
-        int dynamicIdx = p.getInt("dynamicIndex", 0);
-        int chosenPreset = Math.max(0, Math.min(paletteNames.length - 1, p.getInt("paletteChoice", 0)));
+    int getSettingsLayout(SharedPreferences p) {
+        return Math.max(0, Math.min(1, p.getInt("settingsLayout", 0)));
+    }
 
+    LinearLayout settingsHeader(String titleText, Runnable onBack) {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(20), dp(14), dp(20), dp(10));
-        View back = chevronButton(false, "Назад", () -> {
-            editing = false;
-            savedAppearanceScrollY = 0;
-            Widget.refresh(this);
-            show();
-        });
+        header.setPadding(dp(20) + insetLeft, insetTop + dp(10), dp(20) + insetRight, dp(6));
+        View back = chevronButton(false, "Назад", onBack);
         back.setBackground(shape(card, 20));
         LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(dp(40), dp(40));
         backLp.rightMargin = dp(12);
         header.addView(back, backLp);
-        TextView title = txt("Персонализация", 24, -1);
+        TextView title = txt(titleText, 24, -1);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
-        header.addView(title);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setClipToPadding(false);
-        appearanceScroll = scroll;
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(20), dp(74), dp(20), dp(28));
-        panel.setClipToPadding(false);
-        scroll.addView(panel);
+        boolean hasUpdate = AppUpdate.available(this);
+        TextView updBtn = txt(hasUpdate ? "Обновить" : "Версия", 12, hasUpdate ? contrast(accent) : accent);
+        updBtn.setTextColor(hasUpdate ? contrast(accent) : accent);
+        updBtn.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        updBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        updBtn.setBackground(shape(hasUpdate ? accent : card, 16));
+        updBtn.setTag(dp(16));
+        updBtn.setOnClickListener(v -> AppUpdate.action(this));
+        header.addView(updBtn, new LinearLayout.LayoutParams(-2, -2));
+        return header;
+    }
 
-        preview = new LinearLayout(this);
-        preview.setOrientation(LinearLayout.VERTICAL);
-        preview.setPadding(dp(4), dp(2), dp(4), dp(2));
-        add(panel, preview);
-        refreshPreview();
+    View settingsTabsBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER);
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        GradientDrawable track = new GradientDrawable();
+        track.setColor(tone(card, accent, contrast(card) == -1 ? 0.12f : 0.08f));
+        track.setCornerRadius(dp(22));
+        bar.setBackground(track);
+        String[] labels = {"Цвета и фон", "Пары и ещё"};
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            boolean sel = activeSettingsTab == idx;
+            TextView tab = txt(labels[i], 13, sel ? contrast(accent) : ink);
+            tab.setTextColor(sel ? contrast(accent) : ink);
+            tab.setGravity(Gravity.CENTER);
+            tab.setSingleLine(true);
+            tab.setPadding(dp(8), dp(10), dp(8), dp(10));
+            tab.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            if (sel) {
+                GradientDrawable selectedBg = new GradientDrawable();
+                selectedBg.setColor(accent);
+                selectedBg.setCornerRadius(dp(18));
+                tab.setBackground(selectedBg);
+            }
+            tab.setTag(dp(18));
+            tab.setSelected(sel);
+            tab.setContentDescription(labels[i] + (sel ? ", выбрана" : ""));
+            bar.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
+            tab.setOnClickListener(v -> {
+                if (activeSettingsTab == idx) return;
+                pendingSettingsTabDir = idx > activeSettingsTab ? 1 : -1;
+                activeSettingsTab = idx;
+                savedAppearanceScrollY = 0;
+                appearance();
+            });
+        }
+        return bar;
+    }
+
+    void addThemeControls(LinearLayout panel, ScrollView scroll, SharedPreferences p, boolean dark) {
+        int themeMode = getThemeMode(p);
+        int paletteMode = getPaletteMode(p);
+        int dynamicIdx = p.getInt("dynamicIndex", 0);
+        int chosenPreset = Math.max(0, Math.min(paletteNames.length - 1, p.getInt("paletteChoice", 0)));
 
         add(panel, txt("Тема", 18, -1));
         LinearLayout themes = new LinearLayout(this);
@@ -1734,135 +2510,6 @@ public class MainActivity extends Activity {
             });
         }
         add(panel, themes);
-
-        add(panel, txt("Стиль фона", 18, -1));
-        LinearLayout bgStyles = new LinearLayout(this);
-        String[] bgLabels = {"В тон", "Градиент", "Мягкий", "Чистый"};
-        for (int i = 0; i < 4; i++) {
-            final int sIdx = i;
-            boolean sel = bgStyle == sIdx;
-            TextView v = txt(bgLabels[i], 13, sel ? contrast(accent) : ink);
-            v.setTextColor(sel ? contrast(accent) : ink);
-            v.setSelected(sel);
-            v.setGravity(Gravity.CENTER);
-            v.setSingleLine(true);
-            v.setPadding(dp(4), dp(11), dp(4), dp(11));
-            v.setBackground(shape(sel ? accent : card, 14));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(dp(3), 0, dp(3), 0);
-            bgStyles.addView(v, lp);
-            v.setContentDescription("Фон: " + bgLabels[i] + (sel ? ", выбран" : ""));
-            v.setOnClickListener(view -> {
-                savedAppearanceScrollY = scroll.getScrollY();
-                selectBgStyle(sIdx);
-                appearance();
-            });
-        }
-        add(panel, bgStyles);
-
-        if (bgStyle == BG_GRADIENT) {
-            add(panel, txt("Цвета и направление градиента", 16, -1));
-            int[] currentStops = loadGradientStops(p);
-            final int[] activeStops = (currentStops != null && currentStops.length >= 2) ? currentStops : bgGradientColors;
-
-            HorizontalScrollView gradStrip = new HorizontalScrollView(this);
-            gradStrip.setHorizontalScrollBarEnabled(false);
-            LinearLayout gradRow = new LinearLayout(this);
-            gradStrip.addView(gradRow);
-            for (int i = 0; i < activeStops.length; i++) {
-                final int stopIndex = i;
-                Runnable onDel = activeStops.length > 2 ? () -> {
-                    int[] next = new int[activeStops.length - 1];
-                    int ptr = 0;
-                    for (int j = 0; j < activeStops.length; j++) {
-                        if (j != stopIndex) next[ptr++] = activeStops[j];
-                    }
-                    saveGradientStops(p, next);
-                    Widget.refresh(this);
-                    appearance();
-                } : null;
-                View stopChip = colorChip("Цвет " + (i + 1), activeStops[i], () -> {
-                    savedAppearanceScrollY = scroll.getScrollY();
-                    int[] working = activeStops.clone();
-                    openColorPicker("Цвет градиента " + (stopIndex + 1), working[stopIndex], c -> {
-                        working[stopIndex] = c;
-                        saveGradientStops(p, working);
-                    }, () -> {
-                        Widget.refresh(this);
-                        appearance();
-                    }, onDel);
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                lp.rightMargin = dp(6);
-                gradRow.addView(stopChip, lp);
-            }
-            if (activeStops.length < 5) {
-                TextView addStop = txt("+ Цвет", 13, accent);
-                addStop.setGravity(Gravity.CENTER);
-                addStop.setPadding(dp(12), dp(11), dp(12), dp(11));
-                addStop.setBackground(shape(card, 16));
-                addStop.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-                addStop.setOnClickListener(v -> {
-                    savedAppearanceScrollY = scroll.getScrollY();
-                    int last = activeStops[activeStops.length - 1];
-                    int nextColor = adaptBackground(shiftHue(last, 42f), dark);
-                    int[] next = Arrays.copyOf(activeStops, activeStops.length + 1);
-                    next[next.length - 1] = nextColor;
-                    saveGradientStops(p, next);
-                    Widget.refresh(this);
-                    appearance();
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                lp.rightMargin = dp(6);
-                gradRow.addView(addStop, lp);
-            }
-            if (currentStops != null) {
-                TextView resetGrad = txt("Сброс", 13, muted);
-                resetGrad.setGravity(Gravity.CENTER);
-                resetGrad.setPadding(dp(12), dp(11), dp(12), dp(11));
-                resetGrad.setBackground(shape(card, 16));
-                resetGrad.setOnClickListener(v -> {
-                    savedAppearanceScrollY = scroll.getScrollY();
-                    saveGradientStops(p, null);
-                    Widget.refresh(this);
-                    appearance();
-                });
-                gradRow.addView(resetGrad);
-            }
-            add(panel, gradStrip);
-
-            LinearLayout dirRow = new LinearLayout(this);
-            int curAngle = Math.max(0, Math.min(3, p.getInt("gradientAngle", 0)));
-            String[] dirLabels = {"↘ Диаг.", "↓ Вниз", "→ Вправо", "↙ Обр."};
-            for (int i = 0; i < 4; i++) {
-                final int aIdx = i;
-                boolean sel = curAngle == aIdx;
-                TextView dBtn = txt(dirLabels[i], 13, sel ? contrast(accent) : ink);
-                dBtn.setTextColor(sel ? contrast(accent) : ink);
-                dBtn.setSelected(sel);
-                dBtn.setGravity(Gravity.CENTER);
-                dBtn.setSingleLine(true);
-                dBtn.setPadding(dp(4), dp(10), dp(4), dp(10));
-                dBtn.setBackground(shape(sel ? accent : card, 14));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-                lp.setMargins(dp(3), 0, dp(3), 0);
-                dirRow.addView(dBtn, lp);
-                dBtn.setOnClickListener(v -> {
-                    savedAppearanceScrollY = scroll.getScrollY();
-                    p.edit().putInt("gradientAngle", aIdx).apply();
-                    appearance();
-                });
-            }
-            add(panel, dirRow);
-        }
-
-        add(panel, txt("Яркость и контраст", 18, -1));
-        add(panel, sliderRow("Яркость фона", p.getInt("bgBrightness", 50),
-                val -> p.edit().putInt("bgBrightness", val).apply(),
-                () -> Widget.refresh(this)));
-        add(panel, sliderRow("Контраст", p.getInt("themeContrast", 50),
-                val -> p.edit().putInt("themeContrast", val).apply(),
-                () -> Widget.refresh(this)));
 
         add(panel, txt("Из системы и обоев", 18, -1));
         add(panel, txt("Подбирается автоматически под ваши обои и палитру Android.", 13, muted));
@@ -1963,7 +2610,216 @@ public class MainActivity extends Activity {
             customRow2.addView(chip, lp);
         }
         add(panel, customRow2);
+    }
 
+    void addBackgroundControls(LinearLayout panel, ScrollView scroll, SharedPreferences p, boolean dark) {
+        int bgStyle = getBgStyle(p);
+        add(panel, txt("Стиль фона", 18, -1));
+        LinearLayout bgStyles = new LinearLayout(this);
+        String[] bgLabels = {"В тон", "Градиент", "Мягкий", "Чистый"};
+        for (int i = 0; i < 4; i++) {
+            final int sIdx = i;
+            boolean sel = bgStyle == sIdx;
+            TextView v = txt(bgLabels[i], 13, sel ? contrast(accent) : ink);
+            v.setTextColor(sel ? contrast(accent) : ink);
+            v.setSelected(sel);
+            v.setGravity(Gravity.CENTER);
+            v.setSingleLine(true);
+            v.setPadding(dp(4), dp(11), dp(4), dp(11));
+            v.setBackground(shape(sel ? accent : card, 14));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            bgStyles.addView(v, lp);
+            v.setContentDescription("Фон: " + bgLabels[i] + (sel ? ", выбран" : ""));
+            v.setOnClickListener(view -> {
+                savedAppearanceScrollY = scroll.getScrollY();
+                if (sIdx == BG_GRADIENT) {
+                    animateGradientGear = (bgStyle != BG_GRADIENT) ? 1 : 2;
+                }
+                selectBgStyle(sIdx);
+                appearance();
+            });
+        }
+        add(panel, bgStyles);
+
+        if (bgStyle == BG_GRADIENT) {
+            int gearAnim = animateGradientGear;
+            animateGradientGear = 0;
+
+            int[] currentStops = loadGradientStops(p);
+            final int[] activeStops = (currentStops != null && currentStops.length >= 2) ? currentStops : bgGradientColors;
+            int curDeg = getGradientDegrees(p);
+
+            LinearLayout gradHeader = new LinearLayout(this);
+            gradHeader.setOrientation(LinearLayout.HORIZONTAL);
+            gradHeader.setGravity(Gravity.CENTER_VERTICAL);
+            TextView gradTitle = txt("Цвета градиента", 16, -1);
+            gradHeader.addView(gradTitle, new LinearLayout.LayoutParams(0, -2, 1));
+
+            LinearLayout gradAngleBtn = new LinearLayout(this);
+            gradAngleBtn.setOrientation(LinearLayout.HORIZONTAL);
+            gradAngleBtn.setGravity(Gravity.CENTER_VERTICAL);
+            gradAngleBtn.setPadding(dp(9), dp(5), dp(9), dp(5));
+            gradAngleBtn.setBackground(shape(card, 14));
+            gradAngleBtn.setTag(dp(14));
+            View microGear = new View(this) {
+                final android.graphics.Paint gp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                final android.graphics.Path gPath = new android.graphics.Path();
+
+                @Override
+                protected void onDraw(@NonNull android.graphics.Canvas c) {
+                    float w = getWidth(), h = getHeight();
+                    if (w <= 0 || h <= 0) return;
+                    c.save();
+                    c.translate(w / 2f, h / 2f);
+                    float s = Math.min(w, h) / 24f;
+                    c.scale(s, s);
+                    gp.setColor(accent);
+                    gp.setStyle(android.graphics.Paint.Style.STROKE);
+                    gp.setStrokeWidth(1.9f);
+                    gp.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+                    gp.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    gPath.reset();
+                    for (int i = 0; i < 8; i++) {
+                        for (int j = 0; j < 4; j++) {
+                            double a = (i * 45 + j * 11.25 - 90) * Math.PI / 180.0;
+                            float r = (j == 1 || j == 2) ? 10f : 7.6f;
+                            float px = (float) Math.cos(a) * r, py = (float) Math.sin(a) * r;
+                            if (i == 0 && j == 0) gPath.moveTo(px, py);
+                            else gPath.lineTo(px, py);
+                        }
+                    }
+                    gPath.close();
+                    c.drawPath(gPath, gp);
+                    c.drawCircle(0, 0, 3.1f, gp);
+                    c.restore();
+                }
+            };
+            gradAngleBtn.addView(microGear, new LinearLayout.LayoutParams(dp(15), dp(15)));
+            TextView angleLbl = txt(curDeg + "°", 12, accent);
+            angleLbl.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            angleLbl.setSingleLine(true);
+            LinearLayout.LayoutParams aLblLp = new LinearLayout.LayoutParams(-2, -2);
+            aLblLp.leftMargin = dp(4);
+            gradAngleBtn.addView(angleLbl, aLblLp);
+            gradAngleBtn.setContentDescription("Направление и угол градиента: " + curDeg + "°");
+            gradAngleBtn.setOnClickListener(v -> {
+                microGear.animate()
+                        .rotationBy(90f)
+                        .setDuration(260)
+                        .setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                        .start();
+                openGradientAngleDialog(activeStops, deg -> {
+                    angleLbl.setText(deg + "°");
+                    gradAngleBtn.setContentDescription("Направление и угол градиента: " + deg + "°");
+                }, () -> Widget.refresh(this));
+            });
+            gradHeader.addView(gradAngleBtn, new LinearLayout.LayoutParams(-2, -2));
+            add(panel, gradHeader);
+
+            HorizontalScrollView gradStrip = new HorizontalScrollView(this);
+            gradStrip.setHorizontalScrollBarEnabled(false);
+            LinearLayout gradRow = new LinearLayout(this);
+            gradStrip.addView(gradRow);
+            for (int i = 0; i < activeStops.length; i++) {
+                final int stopIndex = i;
+                Runnable onDel = activeStops.length > 2 ? () -> {
+                    int[] next = new int[activeStops.length - 1];
+                    int ptr = 0;
+                    for (int j = 0; j < activeStops.length; j++) {
+                        if (j != stopIndex) next[ptr++] = activeStops[j];
+                    }
+                    saveGradientStops(p, next);
+                    Widget.refresh(this);
+                    appearance();
+                } : null;
+                View stopChip = colorChip("Цвет " + (i + 1), activeStops[i], () -> {
+                    savedAppearanceScrollY = scroll.getScrollY();
+                    int[] working = activeStops.clone();
+                    openColorPicker("Цвет градиента " + (stopIndex + 1), working[stopIndex], c -> {
+                        working[stopIndex] = c;
+                        saveGradientStops(p, working);
+                    }, () -> {
+                        Widget.refresh(this);
+                        appearance();
+                    }, onDel);
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.rightMargin = dp(6);
+                gradRow.addView(stopChip, lp);
+            }
+            if (activeStops.length < 5) {
+                TextView addStop = txt("+ Цвет", 13, accent);
+                addStop.setGravity(Gravity.CENTER);
+                addStop.setPadding(dp(12), dp(11), dp(12), dp(11));
+                addStop.setBackground(shape(card, 16));
+                addStop.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                addStop.setOnClickListener(v -> {
+                    savedAppearanceScrollY = scroll.getScrollY();
+                    int last = activeStops[activeStops.length - 1];
+                    int nextColor = adaptBackground(shiftHue(last, 42f), dark);
+                    int[] next = Arrays.copyOf(activeStops, activeStops.length + 1);
+                    next[next.length - 1] = nextColor;
+                    saveGradientStops(p, next);
+                    Widget.refresh(this);
+                    appearance();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.rightMargin = dp(6);
+                gradRow.addView(addStop, lp);
+            }
+            if (currentStops != null) {
+                TextView resetGrad = txt("Сброс", 13, muted);
+                resetGrad.setGravity(Gravity.CENTER);
+                resetGrad.setPadding(dp(12), dp(11), dp(12), dp(11));
+                resetGrad.setBackground(shape(card, 16));
+                resetGrad.setOnClickListener(v -> {
+                    savedAppearanceScrollY = scroll.getScrollY();
+                    saveGradientStops(p, null);
+                    Widget.refresh(this);
+                    appearance();
+                });
+                gradRow.addView(resetGrad);
+            }
+            add(panel, gradStrip);
+
+            if (gearAnim == 1) {
+                android.view.animation.PathInterpolator ease = new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f);
+                gradHeader.setAlpha(0f);
+                gradHeader.setTranslationY(dp(8));
+                gradHeader.animate().alpha(1f).translationY(0f).setDuration(240).setInterpolator(ease).start();
+                gradStrip.setAlpha(0f);
+                gradStrip.setTranslationY(dp(10));
+                gradStrip.animate().alpha(1f).translationY(0f).setDuration(270).setInterpolator(ease).start();
+                microGear.setRotation(-150f);
+                microGear.setScaleX(0.6f);
+                microGear.setScaleY(0.6f);
+                microGear.animate()
+                        .rotation(0f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(420)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.3f))
+                        .start();
+            } else if (gearAnim == 2) {
+                microGear.animate()
+                        .rotationBy(180f)
+                        .setDuration(380)
+                        .setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                        .start();
+            }
+        }
+
+        add(panel, txt("Яркость и контраст", 18, -1));
+        add(panel, sliderRow("Яркость фона", p.getInt("bgBrightness", 50),
+                val -> p.edit().putInt("bgBrightness", val).apply(),
+                () -> Widget.refresh(this)));
+        add(panel, sliderRow("Контраст", p.getInt("themeContrast", 50),
+                val -> p.edit().putInt("themeContrast", val).apply(),
+                () -> Widget.refresh(this)));
+    }
+
+    void addLessonControls(LinearLayout panel, ScrollView scroll, SharedPreferences p) {
         add(panel, txt("Выделение пар", 18, -1));
         add(panel, txt("Раздельные цвета и настройки для практик и зачётов.", 13, muted));
         boolean hlPractice = p.getBoolean("highlightPractice", true);
@@ -2079,18 +2935,206 @@ public class MainActivity extends Activity {
             });
         }
         add(panel, fontOptions);
+    }
+
+    void addSettingsLayoutAndAppControls(LinearLayout panel, SharedPreferences p) {
+        add(panel, txt("Вид настроек", 18, -1));
+        int layoutMode = getSettingsLayout(p);
+        LinearLayout modeRow = new LinearLayout(this);
+        String[] modeLabels = {"Один экран", "2 вкладки"};
+        for (int i = 0; i < 2; i++) {
+            final int m = i;
+            boolean sel = layoutMode == m;
+            TextView btn = txt(modeLabels[i], 14, sel ? contrast(accent) : ink);
+            btn.setTextColor(sel ? contrast(accent) : ink);
+            btn.setSelected(sel);
+            btn.setGravity(Gravity.CENTER);
+            btn.setSingleLine(true);
+            btn.setPadding(dp(8), dp(13), dp(8), dp(13));
+            btn.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            btn.setBackground(shape(sel ? accent : card, 16));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            modeRow.addView(btn, lp);
+            btn.setContentDescription("Вид настроек: " + modeLabels[i] + (sel ? ", выбран" : ""));
+            btn.setOnClickListener(v -> {
+                if (layoutMode == m) return;
+                savedAppearanceScrollY = 0;
+                activeSettingsTab = 0;
+                pendingSettingsTabDir = 0;
+                animateModeChange = true;
+                p.edit().putInt("settingsLayout", m).apply();
+                appearance();
+            });
+        }
+        add(panel, modeRow);
+
         add(panel, txt("Приложение", 18, -1));
         add(panel, action(AppUpdate.label(this), () -> AppUpdate.action(this)));
         add(panel, txt(AppUpdate.info(this), 13, muted));
+    }
 
-        FrameLayout screen = buildFrostedScrollScreen(scroll, header, true);
-        setContentView(screen);
+    void appearance() {
+        editing = true;
+        loadTheme();
+        appearanceBlurHeader = null;
+        appearanceBottomFade = null;
+
+        SharedPreferences p = getPreferences(0);
+        boolean dark = isDarkTheme(p);
+        int layoutMode = getSettingsLayout(p);
+
+        boolean reuseSettings = pendingPageAnim == 0
+                && settingsRoot != null
+                && pageHost != null
+                && settingsRoot.getParent() == pageHost
+                && pageHost.indexOfChild(settingsRoot) == pageHost.getChildCount() - 1
+                && settingsRoot.isAttachedToWindow()
+                && settingsTopBox != null
+                && settingsTabsSlot != null
+                && settingsStage != null;
+
+        if (!reuseSettings) {
+            settingsRoot = new LinearLayout(this);
+            settingsRoot.setOrientation(LinearLayout.VERTICAL);
+            settingsTopBox = new LinearLayout(this);
+            settingsTopBox.setOrientation(LinearLayout.VERTICAL);
+            settingsTabsSlot = new LinearLayout(this);
+            settingsTabsSlot.setOrientation(LinearLayout.VERTICAL);
+            settingsStage = new FrameLayout(this);
+            settingsStage.setClipChildren(true);
+            settingsStage.setClipToPadding(true);
+            settingsRoot.addView(settingsTopBox, new LinearLayout.LayoutParams(-1, -2));
+            settingsRoot.addView(settingsStage, new LinearLayout.LayoutParams(-1, 0, 1));
+            settingsPage = null;
+        }
+        appearanceRoot = settingsRoot;
+        settingsRoot.setBackgroundColor(Color.TRANSPARENT);
+
+        settingsTopBox.removeAllViews();
+        settingsTopBox.addView(settingsHeader("Настройки", () -> {
+            editing = false;
+            savedAppearanceScrollY = 0;
+            pendingPageAnim = -1;
+            Widget.refresh(this);
+            show();
+        }), new LinearLayout.LayoutParams(-1, -2));
+
+        preview = new LinearLayout(this);
+        preview.setOrientation(LinearLayout.VERTICAL);
+        preview.setPadding(dp(20) + insetLeft, dp(2), dp(20) + insetRight, dp(6));
+        refreshPreview();
+        settingsTopBox.addView(preview, new LinearLayout.LayoutParams(-1, -2));
+
+        settingsTabsSlot.removeAllViews();
+        if (layoutMode == 1) {
+            settingsTabsSlot.setVisibility(View.VISIBLE);
+            LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(-1, -2);
+            tabLp.setMargins(dp(20) + insetLeft, dp(2), dp(20) + insetRight, dp(6));
+            settingsTabsSlot.addView(settingsTabsBar(), tabLp);
+        } else {
+            settingsTabsSlot.setVisibility(View.GONE);
+        }
+        settingsTopBox.addView(settingsTabsSlot, new LinearLayout.LayoutParams(-1, -2));
+        if (reuseSettings) applyPressFeedback(settingsTopBox);
+
+        FancyScrollView scroll = new FancyScrollView(this);
+        scroll.barTopPad = dp(8);
+        scroll.barBotPad = Math.max(dp(12), insetBottom + dp(12));
+        scroll.setClipToPadding(false);
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(dp(18));
+        appearanceScroll = scroll;
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setClipToPadding(false);
+        panel.setPadding(dp(20) + insetLeft, dp(6), dp(20) + insetRight, insetBottom + dp(24));
+        scroll.addView(panel);
+
+        if (layoutMode == 1) {
+            activeSettingsTab = Math.max(0, Math.min(1, activeSettingsTab));
+            if (activeSettingsTab == 0) {
+                addBackgroundControls(panel, scroll, p, dark);
+                addThemeControls(panel, scroll, p, dark);
+            } else {
+                addLessonControls(panel, scroll, p);
+                addSettingsLayoutAndAppControls(panel, p);
+            }
+        } else {
+            addThemeControls(panel, scroll, p, dark);
+            addBackgroundControls(panel, scroll, p, dark);
+            addLessonControls(panel, scroll, p);
+            addSettingsLayoutAndAppControls(panel, p);
+        }
+
+        View outgoing = settingsPage;
+        int tDir = pendingSettingsTabDir;
+        pendingSettingsTabDir = 0;
+        boolean fadeLayout = animateModeChange;
+        animateModeChange = false;
+
+        for (int i = settingsStage.getChildCount() - 1; i >= 0; i--) {
+            View child = settingsStage.getChildAt(i);
+            if (child != outgoing) {
+                child.animate().cancel();
+                settingsStage.removeViewAt(i);
+            }
+        }
+
+        settingsStage.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        settingsPage = scroll;
+        if (reuseSettings) applyPressFeedback(scroll);
+
+        if (reuseSettings && outgoing != null && outgoing != scroll && (tDir != 0 || fadeLayout)) {
+            outgoing.animate().cancel();
+            android.view.animation.PathInterpolator ease = new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f);
+            if (tDir != 0) {
+                float w = Math.max(1f, settingsStage.getWidth() > 0
+                        ? settingsStage.getWidth() : getResources().getDisplayMetrics().widthPixels);
+                outgoing.animate()
+                        .translationX(-tDir * w)
+                        .alpha(0.92f)
+                        .setDuration(280)
+                        .setInterpolator(ease)
+                        .withEndAction(() -> settingsStage.removeView(outgoing))
+                        .start();
+                scroll.setTranslationX(tDir * w);
+                scroll.setAlpha(1f);
+                scroll.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setDuration(280)
+                        .setInterpolator(ease)
+                        .start();
+            } else {
+                outgoing.animate()
+                        .alpha(0f)
+                        .translationY(-dp(8))
+                        .setDuration(180)
+                        .setInterpolator(ease)
+                        .withEndAction(() -> settingsStage.removeView(outgoing))
+                        .start();
+                scroll.setAlpha(0f);
+                scroll.setTranslationY(dp(14));
+                scroll.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(260)
+                        .setInterpolator(ease)
+                        .start();
+            }
+        } else if (outgoing != null && outgoing != scroll) {
+            outgoing.animate().cancel();
+            settingsStage.removeView(outgoing);
+        }
+
+        if (!reuseSettings) {
+            setContentView(settingsRoot);
+        }
+
         if (savedAppearanceScrollY > 0) {
             final int targetY = savedAppearanceScrollY;
-            scroll.post(() -> {
-                scroll.scrollTo(0, targetY);
-                if (appearanceBlurHeader != null) appearanceBlurHeader.invalidate();
-            });
+            scroll.post(() -> scroll.scrollTo(0, targetY));
         }
     }
 
@@ -2099,10 +3143,12 @@ public class MainActivity extends Activity {
         if (editing) {
             editing = false;
             savedAppearanceScrollY = 0;
+            pendingPageAnim = -1;
             Widget.refresh(this);
             show();
         } else if (changesPage) {
             changesPage = false;
+            pendingPageAnim = -1;
             show();
         } else {
             super.onBackPressed();
@@ -2259,6 +3305,332 @@ public class MainActivity extends Activity {
         builder.show();
     }
 
+    String gradientDirectionName(int deg) {
+        return switch (deg) {
+            case 0 -> "↑ Вверх";
+            case 45 -> "↗ Диагональ";
+            case 90 -> "→ Вправо";
+            case 135 -> "↘ Диагональ";
+            case 180 -> "↓ Вниз";
+            case 225 -> "↙ Диагональ";
+            case 270 -> "← Влево";
+            case 315 -> "↖ Диагональ";
+            default -> "Свой угол";
+        };
+    }
+
+    void openGradientAngleDialog(int[] stops, java.util.function.IntConsumer onChanged, Runnable onDone) {
+        SharedPreferences p = getPreferences(0);
+        int[] cols = (bgGradientColors != null && bgGradientColors.length >= 2)
+                ? bgGradientColors : ((stops != null && stops.length >= 2) ? stops : new int[]{bg, bg2});
+        final int[] curDeg = {getGradientDegrees(p)};
+        final android.animation.ValueAnimator[] animRef = {null};
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20), dp(18), dp(20), dp(18));
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView titleView = txt("Направление градиента", 18, -1);
+        titleView.setTypeface(null, android.graphics.Typeface.BOLD);
+        topRow.addView(titleView, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView degBadge = txt(curDeg[0] + "°", 13, contrast(accent));
+        degBadge.setTextColor(contrast(accent));
+        degBadge.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        degBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
+        degBadge.setBackground(shape(accent, 12));
+        topRow.addView(degBadge, new LinearLayout.LayoutParams(-2, -2));
+        panel.addView(topRow);
+
+        FrameLayout previewWrap = new FrameLayout(this);
+        View previewFill = new View(this);
+        previewWrap.addView(previewFill, new FrameLayout.LayoutParams(-1, -1));
+        View previewBorder = new View(this);
+        GradientDrawable pb = new GradientDrawable();
+        pb.setColor(Color.TRANSPARENT);
+        pb.setCornerRadius(dp(16));
+        pb.setStroke(dp(1), tone(bg, ink, 0.2f));
+        previewBorder.setBackground(pb);
+        previewWrap.addView(previewBorder, new FrameLayout.LayoutParams(-1, -1));
+        TextView previewLabel = txt("", 12, -1);
+        previewLabel.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        previewLabel.setPadding(dp(12), dp(5), dp(12), dp(5));
+        previewLabel.setBackground(shape((card & 0x00ffffff) | 0xcc000000, 12));
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        previewWrap.addView(previewLabel, plp);
+        LinearLayout.LayoutParams pWrapLp = new LinearLayout.LayoutParams(-1, dp(58));
+        pWrapLp.topMargin = dp(12);
+        panel.addView(previewWrap, pWrapLp);
+
+        TextView presetsCap = txt("Пресеты направления", 13, muted);
+        LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(-1, -2);
+        pcLp.topMargin = dp(14);
+        pcLp.bottomMargin = dp(6);
+        panel.addView(presetsCap, pcLp);
+
+        int[] presetAngles = {0, 45, 90, 135, 180, 225, 270, 315};
+        String[] presetLabels = {"↑ 0°", "↗ 45°", "→ 90°", "↘ 135°", "↓ 180°", "↙ 225°", "← 270°", "↖ 315°"};
+        TextView[] presetBtns = new TextView[8];
+        for (int row = 0; row < 2; row++) {
+            LinearLayout rLayout = new LinearLayout(this);
+            rLayout.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 4; col++) {
+                final int idx = row * 4 + col;
+                TextView btn = txt(presetLabels[idx], 12, ink);
+                btn.setGravity(Gravity.CENTER);
+                btn.setSingleLine(true);
+                btn.setPadding(dp(4), dp(9), dp(4), dp(9));
+                btn.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                btn.setTag(dp(12));
+                presetBtns[idx] = btn;
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, -2, 1);
+                blp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                rLayout.addView(btn, blp);
+            }
+            panel.addView(rLayout);
+        }
+
+        TextView dialCap = txt("Самовольный выбор угла (0°–360°)", 13, muted);
+        LinearLayout.LayoutParams dcLp = new LinearLayout.LayoutParams(-1, -2);
+        dcLp.topMargin = dp(14);
+        dcLp.bottomMargin = dp(6);
+        panel.addView(dialCap, dcLp);
+
+        final SeekBar[] sbRef = {null};
+        final View[] dialRef = {null};
+
+        Runnable syncUi = () -> {
+            int d = curDeg[0];
+            degBadge.setText(d + "°");
+            previewFill.setBackground(gradientDrawable(cols, d, dp(16)));
+            previewLabel.setText(gradientDirectionName(d) + " · " + d + "°");
+            for (int i = 0; i < presetAngles.length; i++) {
+                boolean sel = presetAngles[i] == d;
+                presetBtns[i].setSelected(sel);
+                presetBtns[i].setTextColor(sel ? contrast(accent) : ink);
+                presetBtns[i].setBackground(shape(sel ? accent : card, 12));
+            }
+            if (sbRef[0] != null && sbRef[0].getProgress() != d) {
+                sbRef[0].setProgress(d);
+            }
+            if (dialRef[0] != null) dialRef[0].invalidate();
+        };
+
+        java.util.function.IntConsumer applyAngle = deg -> {
+            int norm = ((deg % 360) + 360) % 360;
+            curDeg[0] = norm;
+            setGradientDegrees(p, norm);
+            syncUi.run();
+            refreshPreview();
+            if (onChanged != null) onChanged.accept(norm);
+        };
+
+        java.util.function.IntConsumer animateToAngle = target -> {
+            if (animRef[0] != null) animRef[0].cancel();
+            int start = curDeg[0];
+            int normTarget = ((target % 360) + 360) % 360;
+            int diff = ((normTarget - start + 540) % 360) - 180;
+            if (diff == 0) {
+                applyAngle.accept(normTarget);
+                return;
+            }
+            android.animation.ValueAnimator va = android.animation.ValueAnimator.ofInt(0, diff);
+            va.setDuration(220);
+            va.setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f));
+            va.addUpdateListener(a -> applyAngle.accept(start + (int) a.getAnimatedValue()));
+            animRef[0] = va;
+            va.start();
+        };
+
+        for (int i = 0; i < presetAngles.length; i++) {
+            final int target = presetAngles[i];
+            presetBtns[i].setOnClickListener(v -> animateToAngle.accept(target));
+        }
+
+        View dial = new View(this) {
+            final android.graphics.Paint dpPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            final android.graphics.Path discClip = new android.graphics.Path();
+
+            @Override
+            protected void onDraw(@NonNull android.graphics.Canvas c) {
+                float w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                float cx = w * 0.5f, cy = h * 0.5f;
+                float ringR = Math.min(cx, cy) - dp(14);
+                float innerR = Math.max(dp(18), ringR - dp(14));
+
+                double rad = Math.toRadians(curDeg[0]);
+                float ux = (float) Math.sin(rad), uy = (float) -Math.cos(rad);
+
+                // Inner circular gradient preview
+                c.save();
+                discClip.reset();
+                discClip.addCircle(cx, cy, innerR, android.graphics.Path.Direction.CW);
+                c.clipPath(discClip);
+                dpPaint.setStyle(android.graphics.Paint.Style.FILL);
+                dpPaint.setShader(new android.graphics.LinearGradient(
+                        cx - ux * innerR, cy - uy * innerR,
+                        cx + ux * innerR, cy + uy * innerR,
+                        cols, null, android.graphics.Shader.TileMode.CLAMP));
+                c.drawCircle(cx, cy, innerR, dpPaint);
+                dpPaint.setShader(null);
+                c.restore();
+
+                // Inner disc border
+                dpPaint.setStyle(android.graphics.Paint.Style.STROKE);
+                dpPaint.setStrokeWidth(dp(1));
+                dpPaint.setColor(tone(card, ink, 0.2f));
+                c.drawCircle(cx, cy, innerR, dpPaint);
+
+                // Outer track circle
+                dpPaint.setStrokeWidth(dp(2));
+                dpPaint.setColor(tone(card, ink, 0.18f));
+                c.drawCircle(cx, cy, ringR, dpPaint);
+
+                // 8 preset tick dots
+                dpPaint.setStyle(android.graphics.Paint.Style.FILL);
+                float dotR = dp(25) / 10f;
+                for (int i = 0; i < 8; i++) {
+                    double tr = Math.toRadians(i * 45);
+                    float tx = cx + (float) Math.sin(tr) * ringR;
+                    float ty = cy - (float) Math.cos(tr) * ringR;
+                    dpPaint.setColor(curDeg[0] == i * 45 ? accent : tone(card, ink, 0.32f));
+                    c.drawCircle(tx, ty, dotR, dpPaint);
+                }
+
+                // Direction vector line inside disc
+                float arrowLen = innerR * 0.62f;
+                float ax = cx + ux * arrowLen, ay = cy + uy * arrowLen;
+                float bx = cx - ux * arrowLen * 0.45f, by = cy - uy * arrowLen * 0.45f;
+                double headA1 = rad + Math.toRadians(145);
+                double headA2 = rad - Math.toRadians(145);
+                float hLen = dp(7);
+                float hx1 = ax + (float) Math.sin(headA1) * hLen, hy1 = ay - (float) Math.cos(headA1) * hLen;
+                float hx2 = ax + (float) Math.sin(headA2) * hLen, hy2 = ay - (float) Math.cos(headA2) * hLen;
+                dpPaint.setStyle(android.graphics.Paint.Style.STROKE);
+                dpPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                dpPaint.setStrokeWidth(dp(4));
+                dpPaint.setColor(contrast(cols[0]) == -1 ? 0x55000000 : 0x55ffffff);
+                c.drawLine(bx, by, ax, ay, dpPaint);
+                c.drawLine(ax, ay, hx1, hy1, dpPaint);
+                c.drawLine(ax, ay, hx2, hy2, dpPaint);
+                dpPaint.setStrokeWidth(dp(25) / 10f);
+                dpPaint.setColor(accent);
+                c.drawLine(bx, by, ax, ay, dpPaint);
+                c.drawLine(ax, ay, hx1, hy1, dpPaint);
+                c.drawLine(ax, ay, hx2, hy2, dpPaint);
+
+                // Draggable knob on ring
+                float kx = cx + ux * ringR, ky = cy + uy * ringR;
+                dpPaint.setStyle(android.graphics.Paint.Style.FILL);
+                dpPaint.setColor(accent);
+                c.drawCircle(kx, ky, dp(9), dpPaint);
+                dpPaint.setStyle(android.graphics.Paint.Style.STROKE);
+                dpPaint.setStrokeWidth(dp(2));
+                dpPaint.setColor(contrast(accent));
+                c.drawCircle(kx, ky, dp(9), dpPaint);
+            }
+
+            @Override
+            public boolean performClick() {
+                return super.performClick();
+            }
+
+            @Override
+            public boolean onTouchEvent(MotionEvent e) {
+                int act = e.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    if (animRef[0] != null) animRef[0].cancel();
+                } else if (act == MotionEvent.ACTION_UP) {
+                    performClick();
+                }
+                if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE || act == MotionEvent.ACTION_UP) {
+                    float cx = getWidth() * 0.5f, cy = getHeight() * 0.5f;
+                    double deg = Math.toDegrees(Math.atan2(e.getX() - cx, -(e.getY() - cy)));
+                    applyAngle.accept((int) Math.round(deg));
+                }
+                return true;
+            }
+        };
+        dialRef[0] = dial;
+        LinearLayout.LayoutParams dialLp = new LinearLayout.LayoutParams(dp(146), dp(146));
+        dialLp.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(dial, dialLp);
+
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(360);
+        sb.setProgress(curDeg[0]);
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(accent));
+        sb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(tone(card, ink, 0.25f)));
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                if (animRef[0] != null) animRef[0].cancel();
+                applyAngle.accept(progress);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        sbRef[0] = sb;
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(-1, -2);
+        sbLp.topMargin = dp(8);
+        panel.addView(sb, sbLp);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(-1, -2);
+        brLp.topMargin = dp(14);
+
+        TextView resetBtn = txt("Сброс (135°)", 14, ink);
+        resetBtn.setGravity(Gravity.CENTER);
+        resetBtn.setPadding(dp(14), dp(12), dp(14), dp(12));
+        resetBtn.setBackground(shape(card, 14));
+        resetBtn.setTag(dp(14));
+        resetBtn.setOnClickListener(v -> animateToAngle.accept(135));
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-2, -2);
+        rLp.rightMargin = dp(8);
+        btnRow.addView(resetBtn, rLp);
+
+        TextView doneBtn = txt("Готово", 14, contrast(accent));
+        doneBtn.setTextColor(contrast(accent));
+        doneBtn.setGravity(Gravity.CENTER);
+        doneBtn.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        doneBtn.setPadding(dp(14), dp(12), dp(14), dp(12));
+        doneBtn.setBackground(shape(accent, 14));
+        doneBtn.setTag(dp(14));
+        btnRow.addView(doneBtn, new LinearLayout.LayoutParams(0, -2, 1));
+        panel.addView(btnRow, brLp);
+
+        syncUi.run();
+        applyPressFeedback(panel);
+
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setView(panel)
+                .setOnDismissListener(d -> {
+                    if (animRef[0] != null) animRef[0].cancel();
+                    if (onDone != null) onDone.run();
+                })
+                .create();
+        doneBtn.setOnClickListener(v -> dlg.dismiss());
+        if (dlg.getWindow() != null) {
+            GradientDrawable db = new GradientDrawable();
+            db.setColor(bg);
+            db.setCornerRadius(dp(24));
+            db.setStroke(dp(1), tone(bg, ink, 0.16f));
+            dlg.getWindow().setBackgroundDrawable(db);
+        }
+        dlg.show();
+    }
+
     boolean bagsu() {
         SharedPreferences p = getPreferences(0);
         return getPaletteMode(p) == PALETTE_PRESET && p.getInt("paletteChoice", 0) == BAGSU_INDEX;
@@ -2312,14 +3684,14 @@ public class MainActivity extends Activity {
         return d;
     }
 
-    void render(LocalDate d) {
+    void renderInto(LinearLayout container, LocalDate d) {
         SharedPreferences p = getPreferences(0);
         boolean hlPractice = p.getBoolean("highlightPractice", true);
         boolean hlCredit = p.getBoolean("highlightCredit", true);
-        add(root, txt(Data.date(d), 22, -1));
+        add(container, txt(Data.date(d), 22, -1));
         JSONArray a = Data.rows(this, d);
         if (a == null || a.length() == 0) {
-            add(root, txt(a == null ? "Нет подтверждённых данных" : "Нет занятий", 16, 0xffaeb4c3));
+            add(container, txt(a == null ? "Нет подтверждённых данных" : "Нет занятий", 16, 0xffaeb4c3));
             return;
         }
         for (int i = 0; i < a.length(); i++) {
@@ -2348,7 +3720,7 @@ public class MainActivity extends Activity {
             String teacher = Data.teacherLabel(o.optString("teacher"));
             if (!teacher.isEmpty()) add(l, txt(teacher, 14, 0xffc7c9d4));
             if (!o.optString("room").isEmpty()) add(l, txt("Аудитория " + o.optString("room"), 14, secondaryAccent));
-            add(root, l);
+            add(container, l);
         }
     }
 }
