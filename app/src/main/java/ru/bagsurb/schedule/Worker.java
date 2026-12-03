@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import androidx.annotation.NonNull;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
@@ -20,7 +21,7 @@ public class Worker extends androidx.work.Worker {
 
     public Worker(Context c, androidx.work.WorkerParameters p) { super(c, p); }
 
-    @Override public Result doWork() {
+    @Override @NonNull public Result doWork() {
         try {
             Sync.run(getApplicationContext());
             Widget.refresh(getApplicationContext());
@@ -54,11 +55,9 @@ public class Worker extends androidx.work.Worker {
     private static void postScheduleNotification(Context context, int changes, boolean newSchedule) {
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL, "Изменения расписания", NotificationManager.IMPORTANCE_DEFAULT);
-            channel.setDescription("Публикация нового расписания и изменения занятий");
-            manager.createNotificationChannel(channel);
-        }
+        NotificationChannel channel = new NotificationChannel(CHANNEL, "Изменения расписания", NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setDescription("Публикация нового расписания и изменения занятий");
+        manager.createNotificationChannel(channel);
         Intent intent = new Intent(context, MainActivity.class).putExtra("changes", true)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent open = PendingIntent.getActivity(context, 1, intent,

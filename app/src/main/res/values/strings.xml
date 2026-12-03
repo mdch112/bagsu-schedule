@@ -1,0 +1,4 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="widget_group_default" tools:ignore="TypographyDashes">ОГБ-21-3</string>
+    <string name="widget_title_default">Расписание</string>
+</resources>

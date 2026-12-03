@@ -3,9 +3,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
-import android.annotation.TargetApi;
+import android.os.PowerManager;
+import androidx.annotation.NonNull;
+import androidx.annotation.RequiresApi;
 
-@TargetApi(33)
+@RequiresApi(33)
 final class GlassDrawable extends Drawable {
  // Optical bevel model adapted from Glisse, Copyright (c) 2026 Kelvin Zhang, MIT.
  private static final String SOURCE =
@@ -15,16 +17,17 @@ final class GlassDrawable extends Drawable {
  private Shader backdrop; private int lastX=Integer.MIN_VALUE,lastY=Integer.MIN_VALUE,lastW,lastH; private final int[] loc=new int[2]; private final int[] rootLoc=new int[2]; private float ox,oy;
  void setBackdrop(Shader s,float x,float y){backdrop=s;ox=x;oy=y;if(shader!=null){shader.setInputShader("under",s);shader.setFloatUniform("origin",x,y);}}
  private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+ private final Paint fallback=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final float radius;
  private RuntimeShader shader; private final Context context;
- private final int base,end,accent,tint;
+ private final int base,end,tint;
  private final SharedPreferences prefs;
- GlassDrawable(Context context,float radius,int base,int end,int accent,int tint,SharedPreferences prefs){this.context=context;this.radius=radius;this.base=base;this.end=end;this.accent=accent;this.tint=tint;this.prefs=prefs;}
+ GlassDrawable(Context context,float radius,int base,int end,int accent,int tint,SharedPreferences prefs){this.context=context;this.radius=radius;this.base=base;this.end=end;this.tint=tint;this.prefs=prefs;this.fallback.setColor(tint);}
  private void color(String name,int c){shader.setFloatUniform(name,Color.red(c)/255f,Color.green(c)/255f,Color.blue(c)/255f);}
  private float setting(String key,int def){return Math.max(0,Math.min(100,prefs.getInt(key,def)))/100f;}
- @Override protected void onBoundsChange(Rect bounds){super.onBoundsChange(bounds);if(bounds.isEmpty())return;try{if(shader==null){shader=new RuntimeShader(SOURCE);color("tint",tint);shader.setFloatUniform("radius",radius);shader.setFloatUniform("density",context.getResources().getDisplayMetrics().density);shader.setFloatUniform("bend",setting("bend",55));shader.setFloatUniform("dispersion",setting("dispersion",60));shader.setFloatUniform("frost",setting("matte",25));shader.setFloatUniform("shine",setting("shine",65));shader.setFloatUniform("opacity",setting("opacity",70));int q=prefs.getInt("glassQuality",1);if(prefs.getBoolean("glassAuto",true)&&((android.os.PowerManager)context.getSystemService(Context.POWER_SERVICE)).isPowerSaveMode())q=0;shader.setFloatUniform("quality",q);}shader.setFloatUniform("size",bounds.width(),bounds.height());shader.setInputShader("under",backdrop!=null?backdrop:new LinearGradient(0,0,Math.max(1,bounds.width()),Math.max(1,bounds.height()),new int[]{base,end},null,Shader.TileMode.CLAMP));shader.setFloatUniform("origin",ox,oy);paint.setShader(shader);}catch(RuntimeException e){shader=null;paint.setShader(null);paint.setColor(tint);}}
- @Override public void draw(Canvas c){Rect b=getBounds();if(b.isEmpty())return;if(getCallback() instanceof android.view.View && backdrop==null && shader!=null){android.view.View v=(android.view.View)getCallback();android.view.View root=v.getRootView();v.getLocationInWindow(loc);root.getLocationInWindow(rootLoc);int x=loc[0]-rootLoc[0]+b.left,y=loc[1]-rootLoc[1]+b.top,w=root.getWidth(),h=root.getHeight();if(w>0&&h>0&&(x!=lastX||y!=lastY||w!=lastW||h!=lastH)){if(w!=lastW||h!=lastH)shader.setInputShader("under",new LinearGradient(0,0,w,h,new int[]{base,end},null,Shader.TileMode.CLAMP));shader.setFloatUniform("origin",(float)x,(float)y);lastX=x;lastY=y;lastW=w;lastH=h;}}c.save();c.translate(b.left,b.top);if(shader!=null&&c.isHardwareAccelerated())c.drawRect(0,0,b.width(),b.height(),paint);else{Paint fallback=new Paint(Paint.ANTI_ALIAS_FLAG);fallback.setColor(tint);c.drawRoundRect(0,0,b.width(),b.height(),radius,radius,fallback);}c.restore();}
- @Override public void setAlpha(int a){paint.setAlpha(a);}
- @Override public void setColorFilter(ColorFilter f){paint.setColorFilter(f);}
+ @Override protected void onBoundsChange(@NonNull Rect bounds){super.onBoundsChange(bounds);if(bounds.isEmpty())return;try{if(shader==null){shader=new RuntimeShader(SOURCE);color("tint",tint);shader.setFloatUniform("radius",radius);shader.setFloatUniform("density",context.getResources().getDisplayMetrics().density);shader.setFloatUniform("bend",setting("bend",55));shader.setFloatUniform("dispersion",setting("dispersion",60));shader.setFloatUniform("frost",setting("matte",25));shader.setFloatUniform("shine",setting("shine",65));shader.setFloatUniform("opacity",setting("opacity",70));int q=prefs.getInt("glassQuality",1);PowerManager pm=(PowerManager)context.getSystemService(Context.POWER_SERVICE);if(prefs.getBoolean("glassAuto",true)&&pm!=null&&pm.isPowerSaveMode())q=0;shader.setFloatUniform("quality",q);}shader.setFloatUniform("size",bounds.width(),bounds.height());shader.setInputShader("under",backdrop!=null?backdrop:new LinearGradient(0,0,Math.max(1,bounds.width()),Math.max(1,bounds.height()),new int[]{base,end},null,Shader.TileMode.CLAMP));shader.setFloatUniform("origin",ox,oy);paint.setShader(shader);}catch(RuntimeException e){shader=null;paint.setShader(null);paint.setColor(tint);}}
+ @Override public void draw(@NonNull Canvas c){Rect b=getBounds();if(b.isEmpty())return;if(getCallback() instanceof android.view.View && backdrop==null && shader!=null){android.view.View v=(android.view.View)getCallback();android.view.View root=v.getRootView();v.getLocationInWindow(loc);root.getLocationInWindow(rootLoc);int x=loc[0]-rootLoc[0]+b.left,y=loc[1]-rootLoc[1]+b.top,w=root.getWidth(),h=root.getHeight();if(w>0&&h>0&&(x!=lastX||y!=lastY||w!=lastW||h!=lastH)){if(w!=lastW||h!=lastH)shader.setInputShader("under",new LinearGradient(0,0,w,h,new int[]{base,end},null,Shader.TileMode.CLAMP));shader.setFloatUniform("origin",(float)x,(float)y);lastX=x;lastY=y;lastW=w;lastH=h;}}c.save();c.translate(b.left,b.top);if(shader!=null&&c.isHardwareAccelerated())c.drawRect(0,0,b.width(),b.height(),paint);else{fallback.setColor(tint);c.drawRoundRect(0,0,b.width(),b.height(),radius,radius,fallback);}c.restore();}
+ @Override public void setAlpha(int a){paint.setAlpha(a);fallback.setAlpha(a);}
+ @Override public void setColorFilter(ColorFilter f){paint.setColorFilter(f);fallback.setColorFilter(f);}
  @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
 }
