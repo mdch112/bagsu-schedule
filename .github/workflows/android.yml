@@ -48,4 +48,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk BAGSU-Glass.apk
-          gh release create "test-${GITHUB_RUN_NUMBER}" BAGSU-Glass.apk --target "$GITHUB_SHA" --prerelease --title "BAGSU test ${GITHUB_RUN_NUMBER}" --notes "Experimental Liquid Glass APK"
+          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging BAGSU-Glass.apk)
+          package_line=$(printf '%s\n' "$badging" | head -n 1)
+          code=$(printf '%s\n' "$package_line" | cut -d "'" -f 4)
+          version=$(printf '%s\n' "$package_line" | cut -d "'" -f 6)
+          test "$code" = "$((1000 + GITHUB_RUN_NUMBER))"
+          test -n "$version"
+          # Keep the legacy tag calculation valid for existing in-app updaters.
+          gh release create "test-$((code - 100))" BAGSU-Glass.apk --target "$GITHUB_SHA" --prerelease --title "BAGSU $version · build $GITHUB_RUN_NUMBER" --notes "Dev channel. Version: $version. Build: $GITHUB_RUN_NUMBER. Android versionCode: $code."
