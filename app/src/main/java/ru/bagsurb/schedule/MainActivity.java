@@ -13,7 +13,8 @@ import java.time.*;
 import java.util.*;
 import org.json.*;
 
-public class MainActivity extends Activity {
+public class MainActivity extends androidx.activity.ComponentActivity {
+    boolean composeAdvancedSettings = false;
     LocalDate day = studyDay(Data.today());
     LinearLayout root;
     boolean week = false, busy = false;
@@ -706,7 +707,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        if (editing || changesPage) return super.dispatchTouchEvent(e);
+        if (useCompose() || editing || changesPage) return super.dispatchTouchEvent(e);
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             x = e.getX();
@@ -1036,7 +1037,17 @@ public class MainActivity extends Activity {
         return sc;
     }
 
+    boolean useCompose() { return true; }
+
     void show() {
+        if (useCompose()) {
+            if (editing) { if (composeAdvancedSettings) refreshPreview(); else appearance(); return; }
+            composeAdvancedSettings = false;
+            if (changesPage) { showChanges(); return; }
+            loadTheme();
+            setContentView(ComposeUi.schedule(this));
+            return;
+        }
         if (editing) {
             refreshPreview();
             return;
@@ -1278,6 +1289,7 @@ public class MainActivity extends Activity {
     }
 
     void showChanges() {
+        if (useCompose()) { loadTheme(); Data.prefs(this).edit().putInt("unread",0).apply(); setContentView(ComposeUi.changes(this)); return; }
         loadTheme();
         SharedPreferences p = Data.prefs(this);
         p.edit().putInt("unread", 0).apply();
@@ -2975,6 +2987,7 @@ public class MainActivity extends Activity {
     }
 
     void appearance() {
+        if (useCompose() && !composeAdvancedSettings) { editing = true; loadTheme(); setContentView(ComposeUi.settings(this)); return; }
         editing = true;
         loadTheme();
         appearanceBlurHeader = null;
