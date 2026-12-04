@@ -1,10 +1,10 @@
 name: Build Android APK
 on:
   push:
-    branches: [main]
+    branches: [main, codex/design-notifications-widget, experiment/liquid-glass]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,7 +16,7 @@ jobs:
           java-version: '17'
       - name: Install SDK packages using runner SDK
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
@@ -30,7 +30,29 @@ jobs:
           chmod 600 "$HOME/.android/debug.keystore"
           keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
       - run: gradle --no-daemon :app:assembleDebug
+      - name: Verify APK signing certificate
+        run: |
+          expected=$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+          actual=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          echo "Expected certificate: $expected"
+          echo "APK certificate: $actual"
+          test "$expected" = "$actual"
       - uses: actions/upload-artifact@v4
         with:
           name: BAGSU-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish standalone APK
+        if: github.ref_name == 'experiment/liquid-glass'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk BAGSU-Glass.apk
+          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging BAGSU-Glass.apk)
+          package_line=$(printf '%s\n' "$badging" | head -n 1)
+          code=$(printf '%s\n' "$package_line" | cut -d "'" -f 4)
+          version=$(printf '%s\n' "$package_line" | cut -d "'" -f 6)
+          test "$code" = "$((1000 + GITHUB_RUN_NUMBER))"
+          test -n "$version"
+          # Keep the legacy tag calculation valid for existing in-app updaters.
+          gh release create "test-$((code - 100))" BAGSU-Glass.apk --target "$GITHUB_SHA" --prerelease --title "BAGSU $version · build $GITHUB_RUN_NUMBER" --notes "Dev channel. Version: $version. Build: $GITHUB_RUN_NUMBER. Android versionCode: $code."
