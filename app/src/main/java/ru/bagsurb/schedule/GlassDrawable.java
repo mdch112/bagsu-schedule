@@ -8,7 +8,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 
 @RequiresApi(33)
-final class GlassDrawable extends Drawable {
+final class LegacyGlassDrawable extends Drawable {
  // Optical bevel model adapted from Glisse, Copyright (c) 2026 Kelvin Zhang, MIT.
  private static final String SOURCE =
  "uniform shader under; uniform float2 size; uniform float2 origin; uniform float radius; uniform float density; uniform float bend; uniform float dispersion; uniform float frost; uniform float shine; uniform float opacity; uniform float quality; uniform float3 tint;"+
@@ -22,7 +22,7 @@ final class GlassDrawable extends Drawable {
  private RuntimeShader shader; private final Context context;
  private final int base,end,tint;
  private final SharedPreferences prefs;
- GlassDrawable(Context context,float radius,int base,int end,int accent,int tint,SharedPreferences prefs){this.context=context;this.radius=radius;this.base=base;this.end=end;this.tint=tint;this.prefs=prefs;this.fallback.setColor(tint);}
+ LegacyGlassDrawable(Context context,float radius,int base,int end,int accent,int tint,SharedPreferences prefs){this.context=context;this.radius=radius;this.base=base;this.end=end;this.tint=tint;this.prefs=prefs;this.fallback.setColor(tint);}
  private void color(String name,int c){shader.setFloatUniform(name,Color.red(c)/255f,Color.green(c)/255f,Color.blue(c)/255f);}
  private float setting(String key,int def){return Math.max(0,Math.min(100,prefs.getInt(key,def)))/100f;}
  @Override protected void onBoundsChange(@NonNull Rect bounds){super.onBoundsChange(bounds);if(bounds.isEmpty())return;try{if(shader==null){shader=new RuntimeShader(SOURCE);color("tint",tint);shader.setFloatUniform("radius",radius);shader.setFloatUniform("density",context.getResources().getDisplayMetrics().density);shader.setFloatUniform("bend",setting("bend",55));shader.setFloatUniform("dispersion",setting("dispersion",60));shader.setFloatUniform("frost",setting("matte",25));shader.setFloatUniform("shine",setting("shine",65));shader.setFloatUniform("opacity",setting("opacity",70));int q=prefs.getInt("glassQuality",1);PowerManager pm=(PowerManager)context.getSystemService(Context.POWER_SERVICE);if(prefs.getBoolean("glassAuto",true)&&pm!=null&&pm.isPowerSaveMode())q=0;shader.setFloatUniform("quality",q);}shader.setFloatUniform("size",bounds.width(),bounds.height());shader.setInputShader("under",backdrop!=null?backdrop:new LinearGradient(0,0,Math.max(1,bounds.width()),Math.max(1,bounds.height()),new int[]{base,end},null,Shader.TileMode.CLAMP));shader.setFloatUniform("origin",ox,oy);paint.setShader(shader);}catch(RuntimeException e){shader=null;paint.setShader(null);paint.setColor(tint);}}

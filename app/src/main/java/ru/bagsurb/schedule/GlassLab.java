@@ -9,7 +9,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 
 @RequiresApi(33)
-final class GlassLab extends View {
+final class LegacyGlassLab extends View {
  private final MainActivity host;
  private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
  private final Rect dst = new Rect();
@@ -17,17 +17,17 @@ final class GlassLab extends View {
  private GlassDrawable lens;
  private int left, top;
 
- public GlassLab(Context context) {
+ public LegacyGlassLab(Context context) {
   this(context, null);
  }
 
- public GlassLab(Context context, AttributeSet attrs) {
+ public LegacyGlassLab(Context context, AttributeSet attrs) {
   super(context, attrs);
   host = context instanceof MainActivity ? (MainActivity) context : null;
   setContentDescription("Тест оптического преломления стекла");
  }
 
- GlassLab(MainActivity a) {
+ LegacyGlassLab(MainActivity a) {
   super(a);
   host = a;
   setContentDescription("Тест оптического преломления стекла");

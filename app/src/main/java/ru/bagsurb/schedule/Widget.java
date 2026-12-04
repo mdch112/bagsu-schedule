@@ -9,7 +9,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.widget.RemoteViews;
 
-public class Widget extends AppWidgetProvider {
+class LegacyWidget extends AppWidgetProvider {
     static void refresh(Context c) {
         AppWidgetManager manager = AppWidgetManager.getInstance(c);
         new Widget().onUpdate(c, manager, manager.getAppWidgetIds(new ComponentName(c, Widget.class)));

@@ -14,7 +14,7 @@ import org.json.*;
 import org.jsoup.*;
 import org.jsoup.nodes.*;
 
-final class Sync {
+final class LegacySync {
     private static final String SCHEDULE_INDEX = "https://bagsurb.ru/index.php/education/raspisanie-zanatij";
     private static final String DEFAULT_FORM_BODY = "f=1&u=1&o=1";
 

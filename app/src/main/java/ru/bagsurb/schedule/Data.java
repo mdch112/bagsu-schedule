@@ -1,6 +1,6 @@
 package ru.bagsurb.schedule;
 import android.content.*;import java.time.*;import java.time.format.*;import java.util.*;import org.json.*;
-final class Data{
+final class LegacyData{
 static final String SITE="https://bagsurb.ru/index.php?option=com_content&view=article&id=43";
 static final String[] TIMES={"08:30–10:00","10:10–11:40","12:30–14:00","14:10–15:40"};
 static LocalDate today(){return LocalDate.now(ZoneId.of("Asia/Yekaterinburg"));}

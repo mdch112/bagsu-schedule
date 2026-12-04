@@ -14,7 +14,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.Objects;
 
-final class AppUpdate {
+final class LegacyAppUpdate {
  static final String API="https://api.github.com/repos/mdch112/bagsu-schedule/releases?per_page=30";
  static android.content.SharedPreferences prefs(MainActivity a){return a.getSharedPreferences("app_update",0);}
  static long installed(MainActivity a)throws Exception{PackageInfo p=a.getPackageManager().getPackageInfo(a.getPackageName(),0);return Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;}
