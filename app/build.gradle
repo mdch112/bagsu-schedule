@@ -4,9 +4,9 @@ plugins {
  id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21'
 }
 def ciBuild = System.getenv('GITHUB_ACTIONS') == 'true'
-def appVersion = '0.3.0 Dev'
+def appVersion = '0.4.0 Juice Dev'
 android { namespace 'ru.bagsurb.schedule'; compileSdk 36
- defaultConfig { applicationId 'ru.bagsurb.schedule.compose'; minSdk 26; targetSdk 34; versionCode = ciBuild ? 1000 + System.getenv('GITHUB_RUN_NUMBER').toInteger() : 1; versionName = ciBuild ? appVersion : appVersion + " (local)"; manifestPlaceholders = [appLabel: ciBuild ? "Багсу Compose" : "Багсу Compose Local"]; if (!ciBuild) applicationIdSuffix ".local" }
+ defaultConfig { applicationId 'ru.bagsurb.schedule.juice'; minSdk 26; targetSdk 34; versionCode = ciBuild ? 1000 + System.getenv('GITHUB_RUN_NUMBER').toInteger() : 1; versionName = ciBuild ? appVersion : appVersion + " (local)"; manifestPlaceholders = [appLabel: ciBuild ? "Багсу Juice" : "Багсу Juice Local"]; if (!ciBuild) applicationIdSuffix ".local" }
  signingConfigs { debug { if (System.getenv('CI') == 'true') { storeFile file(System.getProperty('user.home') + '/.android/debug.keystore'); storePassword 'android'; keyAlias 'androiddebugkey'; keyPassword 'android' } } }
  buildTypes { debug { signingConfig signingConfigs.debug } }
  buildFeatures { compose true }

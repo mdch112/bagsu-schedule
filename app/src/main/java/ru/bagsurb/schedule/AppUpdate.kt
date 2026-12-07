@@ -99,7 +99,7 @@ object AppUpdate {
             version >= 161 -> "Alpha-1.${version - 161}"
             else -> "Build-${version - 100}"
         }
-        return "BAGSU-Compose-$versionLabel.apk"
+        return "BAGSU-Juice-$versionLabel.apk"
     }
 
     @JvmStatic
@@ -252,15 +252,15 @@ object AppUpdate {
                         for (i in 0 until releases.length()) {
                             val release = releases.getJSONObject(i)
                             val tag = release.optString("tag_name")
-                            if (release.optBoolean("draft") || !tag.matches(Regex("compose-[0-9]+"))) continue
-                            val version = 1000 + tag.substring(8).toLong()
+                            if (release.optBoolean("draft") || !tag.matches(Regex("juice-[0-9]+"))) continue
+                            val version = 1000 + tag.substring(6).toLong()
                             val assets = release.optJSONArray("assets") ?: continue
                             for (j in 0 until assets.length()) {
                                 val asset = assets.getJSONObject(j)
                                 val assetUrl = asset.optString("browser_download_url")
                                 if (
                                     version > best &&
-                                    asset.optString("name") == "BAGSU-Compose.apk" &&
+                                    asset.optString("name") == "BAGSU-Juice.apk" &&
                                     assetUrl.startsWith("https://github.com/mdch112/bagsu-schedule/releases/download/")
                                 ) {
                                     best = version
@@ -356,7 +356,7 @@ object AppUpdate {
         if (available(activity) && saved(activity, version)) {
             val url = prefs(activity).getString(
                 "link",
-                "https://github.com/mdch112/bagsu-schedule/releases/download/compose-${version - 1000}/BAGSU-Compose.apk"
+                "https://github.com/mdch112/bagsu-schedule/releases/download/juice-${version - 1000}/BAGSU-Juice.apk"
             ) ?: ""
             download(activity, url, version)
         } else {

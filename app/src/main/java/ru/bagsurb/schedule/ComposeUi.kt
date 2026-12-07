@@ -238,7 +238,10 @@ internal object ComposeUi {
     }
 
     @JvmStatic
-    fun schedule(a: MainActivity): View = host(a, "compose_schedule") { ScheduleScreen(a) }
+    fun schedule(a: MainActivity): View = host(a, "compose_schedule") {
+        val revision = LocalExternalRevision.current
+        if (JuiceDesign.mode(a, revision) == 6) ScheduleScreen(a) else JuiceDesign.Schedule(a, revision)
+    }
 
     @JvmStatic
     fun changes(a: MainActivity): View = host(a, "compose_changes") { ChangesScreen(a) }
@@ -1670,6 +1673,11 @@ private fun SettingsPreviewBlock(
     p: SharedPreferences,
     modifier: Modifier = Modifier
 ) {
+    val rev = LocalExternalRevision.current
+    if (JuiceDesign.mode(a, rev) != 6) {
+        JuiceDesign.Preview(a, rev, modifier)
+        return
+    }
     val radius = p.getInt("radius", 22)
     val hlPractice = p.getBoolean("highlightPractice", true)
     val hlCredit = p.getBoolean("highlightCredit", true)
@@ -2428,6 +2436,8 @@ private fun SettingsLayoutAndAppSection(
     layoutMode: Int,
     onSelectLayout: (Int) -> Unit
 ) {
+    JuiceDesign.Settings(a, LocalExternalRevision.current)
+    Spacer(Modifier.height(8.dp))
     Text(
         text = "Вид настроек",
         fontSize = 18.sp,

@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [experiment/kotlin-compose]
+    branches: [experiment/juice-design]
   workflow_dispatch:
 permissions:
   contents: write
@@ -43,15 +43,15 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish standalone APK
-        if: github.ref_name == 'experiment/kotlin-compose'
+        if: github.ref_name == 'experiment/juice-design'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk BAGSU-Compose.apk
-          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging BAGSU-Compose.apk)
+          cp app/build/outputs/apk/debug/app-debug.apk BAGSU-Juice.apk
+          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging BAGSU-Juice.apk)
           package_line=$(printf '%s\n' "$badging" | head -n 1)
           code=$(printf '%s\n' "$package_line" | cut -d "'" -f 4)
           version=$(printf '%s\n' "$package_line" | cut -d "'" -f 6)
           test "$code" = "$((1000 + GITHUB_RUN_NUMBER))"
           test -n "$version"
-          gh release create "compose-${GITHUB_RUN_NUMBER}" BAGSU-Compose.apk --target "$GITHUB_SHA" --prerelease --title "BAGSU $version · build $GITHUB_RUN_NUMBER" --notes "Compose Dev channel. Version: $version. Build: $GITHUB_RUN_NUMBER. Android versionCode: $code."
+          gh release create "juice-${GITHUB_RUN_NUMBER}" BAGSU-Juice.apk --target "$GITHUB_SHA" --prerelease --title "BAGSU $version · build $GITHUB_RUN_NUMBER" --notes "Juice Dev channel. Version: $version. Build: $GITHUB_RUN_NUMBER. Android versionCode: $code."
