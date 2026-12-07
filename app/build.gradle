@@ -1,7 +1,7 @@
 plugins {
- id 'com.android.application' version '8.7.3'
- id 'org.jetbrains.kotlin.android' version '2.0.21'
- id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21'
+ id 'com.android.application' version '8.13.2'
+ id 'org.jetbrains.kotlin.android' version '2.2.10'
+ id 'org.jetbrains.kotlin.plugin.compose' version '2.2.10'
 }
 def ciBuild = System.getenv('GITHUB_ACTIONS') == 'true'
 def appVersion = '0.3.0 Dev'
@@ -15,10 +15,12 @@ android { namespace 'ru.bagsurb.schedule'; compileSdk 36
 }
 dependencies {
  implementation 'androidx.activity:activity-compose:1.9.3'
- implementation platform('androidx.compose:compose-bom:2024.12.01')
+ implementation platform('androidx.compose:compose-bom:2025.11.00')
  implementation 'androidx.compose.ui:ui'
  implementation 'androidx.compose.foundation:foundation'
  implementation 'androidx.compose.material3:material3'
  implementation 'androidx.compose.material:material-icons-core'
  implementation 'androidx.compose.material:material-icons-extended'
+ implementation 'io.github.kyant0:backdrop:1.0.6'
+ implementation 'io.github.kyant0:shapes:1.2.0'
  implementation 'androidx.core:core:1.13.1'; implementation 'com.github.QWEA0:liquidglass:v2.0.11'; implementation 'androidx.work:work-runtime:2.9.1'; implementation 'org.jsoup:jsoup:1.18.3'; implementation 'com.tom-roush:pdfbox-android:2.0.27.0' }

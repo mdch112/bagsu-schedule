@@ -1,0 +1,553 @@
+package ru.bagsurb.schedule
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Native schedule concepts adapted from both supplied Juice prototypes.
+ * No demo schedule, synthetic status bar, WebView or placeholder navigation.
+ */
+internal object JuiceDesign {
+    private val zone = ZoneId.of("Asia/Yekaterinburg")
+    private val ru = Locale.forLanguageTag("ru")
+    private val shortDate = DateTimeFormatter.ofPattern("d MMMM", ru)
+    private val weekday = DateTimeFormatter.ofPattern("EEEE", ru)
+    private val names = listOf("Liquid Glass", "Expressive", "Editorial", "Expressive", "Liquid Glass", "Editorial", "Исходный Compose")
+    private val shortDays = listOf("Пн","Вт","Ср","Чт","Пт","Сб")
+    @Suppress("UNUSED_PARAMETER")
+    fun mode(a: MainActivity, revision: Int): Int = a.getPreferences(0).getInt("juiceMode",3).coerceIn(0,6)
+    private fun reference(a: MainActivity): Boolean = a.getPreferences(0).getBoolean("juiceReferenceColors",true)
+
+    private data class Palette(val bg: Color, val surface: Color, val muted: Color, val ink: Color,
+        val line: Color, val accent: Color, val alt: Color, val practice: Color, val credit: Color,
+        val ref: Boolean, val dark: Boolean)
+    private fun palette(a: MainActivity, mode: Int): Palette {
+        val dark = a.isDarkTheme(a.getPreferences(0))
+        val ref = reference(a)
+        if (!ref) return Palette(Color(a.bg),Color(a.card),Color(a.muted),Color(a.ink),
+            lerp(Color(a.card),Color(a.ink),.14f),Color(a.accent),Color(a.secondaryAccent),
+            Color(a.resolvedPracticeAccent()),Color(a.resolvedCreditAccent()),false,dark)
+        return if (mode <= 2) {
+            if (dark) Palette(Color(0xff141613),Color(0xff242a27),Color(0xffa4ada5),Color(0xffe5e6dd),
+                Color(0xff414943),Color(0xff63b6a4),Color(0xff73a265),Color(0xffd0ad60),Color(0xff8fc681),true,true)
+            else Palette(Color(0xfff3f4ee),Color(0xffffffff),Color(0xff5c625a),Color(0xff141613),
+                Color(0xffd8dcd1),Color(0xff348a78),Color(0xff4e7e41),Color(0xff8f702d),Color(0xff4e7e41),true,false)
+        } else {
+            if (dark) Palette(Color(0xff151516),Color(0xff242426),Color(0xffb0b0b4),Color(0xfffafafa),
+                Color(0xff414145),Color(0xffff9965),Color(0xffb9ddc6),Color(0xffffc247),Color(0xff6ee79c),true,true)
+            else Palette(Color.White,Color(0xfff7f7f7),Color(0xff666666),Color(0xff111111),
+                Color(0xffeeeeee),Color(0xffff9965),Color(0xffb9ddc6),Color(0xff9a6200),Color(0xff3b6a48),true,false)
+        }
+    }
+    private fun glass(mode: Int) = mode == 0 || mode == 4
+    private fun expressive(mode: Int) = mode == 1 || mode == 3
+    private fun editorial(mode: Int) = mode == 2 || mode == 5
+    private fun contrast(c: Color): Color = if (c.luminance() > .179f) Color(0xff111111) else Color.White
+    private fun ratio(x: Color,y: Color): Float = (max(x.luminance(),y.luminance())+.05f)/(min(x.luminance(),y.luminance())+.05f)
+    private fun visible(x: Color,bg: Color): Color = if (ratio(x,bg)>=4.5f) x else contrast(bg)
+
+    @Composable fun Settings(a: MainActivity, revision: Int) {
+        var open by remember { mutableStateOf(false) }
+        val mode = mode(a,revision)
+        Text("Дизайн расписания",fontSize=18.sp,color=Color(a.ink))
+        OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()) {
+            Text(if(mode==6) names[mode] else "Juice ${if(mode<3) 1 else 2} · ${names[mode]}")
+        }
+        Text("Палитра макета или текущая тема приложения",fontSize=12.sp,color=Color(a.muted))
+        if(open) Chooser(a,revision){open=false}
+    }
+
+    @Composable private fun Chooser(a: MainActivity, revision: Int, close:()->Unit) {
+        val p=a.getPreferences(0)
+        var selected by remember(revision){mutableIntStateOf(mode(a,revision))}
+        var ref by remember(revision){mutableStateOf(reference(a))}
+        AlertDialog(onDismissRequest=close,title={Text("Дизайн расписания")},text={
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                for(pack in 0..1) {
+                    Text("Макет Juice ${pack+1}",fontWeight=FontWeight.Bold)
+                    for(i in pack*3..pack*3+2) {
+                        Row(Modifier.fillMaxWidth().clickable { selected=i }.padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
+                            RadioButton(selected=selected==i,onClick={selected=i})
+                            Text(names[i])
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clickable { selected=6 },verticalAlignment=Alignment.CenterVertically) {
+                    RadioButton(selected=selected==6,onClick={selected=6});Text(names[6])
+                }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Цвета макета")
+                        Text("Выключите для Monet, БАГСУ, своих цветов и градиента",fontSize=12.sp)
+                    }
+                    Switch(checked=ref,onCheckedChange={ref=it},enabled=selected!=6)
+                }
+            }
+        },confirmButton={TextButton(onClick={
+            p.edit().putInt("juiceMode",selected).putBoolean("juiceReferenceColors",ref).apply()
+            close();ComposeUi.bumpRevision()
+        }){Text("Применить")}},dismissButton={TextButton(onClick=close){Text("Отмена")}})
+    }
+
+    private data class Lesson(val pair:Int,val title:String,val type:String,val teacher:String,val room:String,val time:String) {
+        val start get()=time.substringBefore("–").trim()
+        val end get()=time.substringAfter("–","").trim()
+        val shortType get()=when(type) {
+            "Практическое занятие"->"Практика"
+            "Дифференцированный зачёт"->"Диф. зачёт"
+            else->type
+        }
+        val meta get()=listOf(if(room.isNotBlank()) "Ауд. $room" else "",teacher).filter{it.isNotBlank()}.joinToString(" · ")
+    }
+    private fun lessons(a: MainActivity,d: LocalDate): List<Lesson>? {
+        val arr=Data.rows(a,d) ?: return null
+        return (0 until arr.length()).mapNotNull{arr.optJSONObject(it)}.map { o ->
+            val pair=o.optInt("pair")
+            Lesson(pair,o.optString("title"),Data.lessonType(o.optString("type"),o.optString("title")),
+                Data.teacherName(o.optString("teacher")),o.optString("room"),Data.TIMES.getOrElse(pair-1){""})
+        }.sortedBy{it.pair}
+    }
+    private fun minutes(t:String):Int?=runCatching{LocalTime.parse(t).let{it.hour*60+it.minute}}.getOrNull()
+    private fun dateAt(base:LocalDate,offset:Int,weekly:Boolean):LocalDate {
+        if(weekly)return MainActivity.studyDay(base.plusWeeks(offset.toLong()))
+        val monday=base.minusDays((base.dayOfWeek.value-1).toLong())
+        val n=base.dayOfWeek.value-1+offset
+        return monday.plusWeeks(Math.floorDiv(n,6).toLong()).plusDays(Math.floorMod(n,6).toLong())
+    }
+    private fun cap(s:String)=s.replaceFirstChar{if(it.isLowerCase())it.titlecase(ru) else it.toString()}
+    private fun count(n:Int)="$n "+when{n%100 in 11..14->"пар";n%10==1->"пара";n%10 in 2..4->"пары";else->"пар"}
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable fun Schedule(a: MainActivity, revision:Int) {
+        val mode=mode(a,revision)
+        val pal=palette(a,mode)
+        val density=LocalDensity.current
+        var weekly by remember { mutableStateOf(a.week) }
+        var selected by remember { mutableStateOf(MainActivity.studyDay(a.day)) }
+        var generation by remember { mutableIntStateOf(0) }
+        var choose by remember { mutableStateOf(false) }
+        var detail by remember { mutableStateOf<Lesson?>(null) }
+        var now by remember { mutableStateOf(ZonedDateTime.now(zone)) }
+        LaunchedEffect(Unit) { while(true){now=ZonedDateTime.now(zone);delay(15000)} }
+        val unread=Data.prefs(a).getInt("unread",0)
+        val available=AppUpdate.available(a)
+        Box(Modifier.fillMaxSize().then(if(pal.ref)Modifier.background(pal.bg) else Modifier)) {
+            if(glass(mode)) {
+                Box(Modifier.fillMaxSize().drawBehind {
+                    drawRect(Brush.radialGradient(listOf(pal.accent.copy(alpha=.22f),Color.Transparent),
+                        center=Offset(size.width*.85f,size.height*.23f),radius=size.width*.75f))
+                    drawRect(Brush.radialGradient(listOf(pal.alt.copy(alpha=.18f),Color.Transparent),
+                        center=Offset(size.width*.15f,size.height*.68f),radius=size.width*.8f))
+                })
+            }
+            Column(Modifier.fillMaxSize().padding(start=with(density){a.insetLeft.toDp()}+16.dp,
+                end=with(density){a.insetRight.toDp()}+16.dp,top=with(density){a.insetTop.toDp()}+6.dp,
+                bottom=with(density){a.insetBottom.toDp()}+6.dp)) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("БАГСУ  /  ОГБ-21-3",fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=pal.muted)
+                        if(mode==1 && !weekly) {
+                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Text(selected.dayOfMonth.toString(),fontSize=50.sp,fontWeight=FontWeight.Bold,color=pal.ink,lineHeight=52.sp)
+                                Column {
+                                    Text(cap(selected.format(DateTimeFormatter.ofPattern("LLLL",ru))),fontSize=17.sp,fontWeight=FontWeight.Bold,color=pal.ink)
+                                    Text(cap(selected.format(weekday)),fontSize=12.sp,color=pal.muted)
+                                }
+                            }
+                        } else {
+                            if(mode<=2&&!weekly) Text(cap(Data.date(selected)),fontSize=12.sp,color=pal.muted)
+                            Text(if(weekly)"Неделя" else if(mode==0)"Расписание" else if(mode==2)"День" else cap(selected.format(weekday)),
+                                fontSize=if(mode==3)36.sp else if(editorial(mode))32.sp else 30.sp,
+                                fontWeight=if(editorial(mode))FontWeight.Medium else FontWeight.Bold,color=pal.ink)
+                            if(mode>=3||weekly) Text(if(weekly)"Расписание занятий" else selected.format(shortDate),fontSize=13.sp,color=pal.muted)
+                        }
+                    }
+                    IconButton(onClick={choose=true}) { Icon(Icons.Default.Palette,"Выбрать дизайн",tint=pal.ink) }
+                    IconButton(onClick={a.sync()},enabled=!a.busy) { Icon(Icons.Default.Refresh,"Обновить расписание",tint=pal.ink) }
+                }
+                if(a.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical=4.dp),color=pal.accent)
+                key(weekly,generation) {
+                    val base=remember{selected}
+                    val pager=rememberPagerState(initialPage=5000){10001}
+                    val scope=rememberCoroutineScope()
+                    LaunchedEffect(pager.settledPage){
+                        selected=dateAt(base,pager.settledPage-5000,weekly);a.day=selected
+                    }
+                    val displayDate=dateAt(base,pager.currentPage-5000,weekly)
+                    val monday=displayDate.minusDays((displayDate.dayOfWeek.value-1).toLong())
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        IconButton(onClick={scope.launch{pager.animateScrollToPage((pager.currentPage-1).coerceAtLeast(0))}}){
+                            Icon(Icons.Default.ChevronLeft,"Предыдущий период",tint=pal.ink)
+                        }
+                        TextButton(onClick={
+                            selected=MainActivity.studyDay(Data.today());a.day=selected;generation++
+                        },modifier=Modifier.weight(1f)){
+                            Text(if(weekly) monday.format(shortDate)+" — "+monday.plusDays(5).format(shortDate) else "К сегодняшнему дню",
+                                color=pal.ink,fontSize=13.sp,textAlign=TextAlign.Center)
+                        }
+                        IconButton(onClick={scope.launch{pager.animateScrollToPage((pager.currentPage+1).coerceAtMost(10000))}}){
+                            Icon(Icons.Default.ChevronRight,"Следующий период",tint=pal.ink)
+                        }
+                    }
+                    if(!weekly) DayStrip(mode,pal,monday,displayDate){d->
+                        scope.launch{
+                            val shift=d.dayOfWeek.value-displayDate.dayOfWeek.value
+                            pager.animateScrollToPage((pager.currentPage+shift).coerceIn(0,10000))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalPager(state=pager,modifier=Modifier.weight(1f).fillMaxWidth(),beyondViewportPageCount=1){page->
+                        val d=dateAt(base,page-5000,weekly)
+                        DayPage(a,mode,pal,d,weekly,now,revision,{picked->
+                            if(page==pager.settledPage){selected=picked;a.day=picked}
+                        },{detail=it})
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                val shape=if(editorial(mode))RoundedCornerShape(0.dp) else RoundedCornerShape(30.dp)
+                Row(Modifier.fillMaxWidth().clip(shape).background(if(editorial(mode))Color.Transparent else pal.surface.copy(alpha=if(glass(mode)) .85f else 1f))
+                    .then(if(glass(mode))Modifier.border(1.dp,pal.line,shape) else Modifier)
+                    .padding(4.dp),verticalAlignment=Alignment.CenterVertically){
+                    NavItem("День",Icons.Default.Today,!weekly,pal,Modifier.weight(1f)){
+                        if(weekly){weekly=false;a.week=false}
+                    }
+                    NavItem("Неделя",Icons.Default.DateRange,weekly,pal,Modifier.weight(1f)){
+                        if(!weekly){weekly=true;a.week=true}
+                    }
+                    NavItem("Изменения",Icons.Default.History,false,pal,Modifier.weight(1f),if(unread>0)unread.coerceAtMost(99).toString() else null){
+                        a.changesPage=true;a.pendingPageAnim=1;a.showChanges()
+                    }
+                    NavItem("Настройки",Icons.Default.Settings,false,pal,Modifier.weight(1f),if(available)"!" else null){
+                        a.savedAppearanceScrollY=0;a.pendingPageAnim=1;a.appearance()
+                    }
+                }
+            }
+        }
+        if(choose)Chooser(a,revision){choose=false}
+        detail?.let{l->
+            ModalBottomSheet(onDismissRequest={detail=null},containerColor=pal.surface,contentColor=visible(pal.ink,pal.surface)){
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    Text("${l.pair} пара · ${l.type}",color=visible(pal.accent,pal.surface),fontSize=14.sp)
+                    Text(l.title,fontSize=26.sp,fontWeight=FontWeight.Bold)
+                    Text("Время",fontSize=12.sp,color=visible(pal.muted,pal.surface))
+                    Text(l.time.ifBlank{"Не указано"},fontSize=18.sp)
+                    Text("Аудитория",fontSize=12.sp,color=visible(pal.muted,pal.surface));Text(l.room.ifBlank{"Не указана"})
+                    Text("Преподаватель",fontSize=12.sp,color=visible(pal.muted,pal.surface));Text(l.teacher.ifBlank{"Не указан"})
+                    Button(onClick={detail=null},modifier=Modifier.fillMaxWidth()){Text("Закрыть")}
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+
+    @Composable private fun NavItem(label:String,icon:androidx.compose.ui.graphics.vector.ImageVector,active:Boolean,pal:Palette,
+                                    modifier:Modifier,badge:String?=null,click:()->Unit) {
+        val bg=if(active)pal.ink else Color.Transparent
+        val fg=if(active)contrast(bg) else pal.ink
+        Column(modifier.clip(RoundedCornerShape(24.dp)).background(bg).clickable(onClick=click)
+            .defaultMinSize(minHeight=54.dp).padding(horizontal=2.dp,vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,
+            verticalArrangement=Arrangement.Center){
+            Box {
+                Icon(icon,null,tint=fg,modifier=Modifier.size(21.dp))
+                if(badge!=null) Badge(Modifier.align(Alignment.TopEnd).offset(x=8.dp,y=(-5).dp)){Text(badge,fontSize=9.sp)}
+            }
+            Text(label,color=fg,fontSize=10.sp,fontWeight=if(active)FontWeight.Bold else FontWeight.Medium,maxLines=1)
+        }
+    }
+    @Composable private fun DayStrip(mode:Int,pal:Palette,monday:LocalDate,selected:LocalDate,pick:(LocalDate)->Unit){
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+            for(i in 0..5){
+                val d=monday.plusDays(i.toLong());val sel=d==selected
+                val shape=if(editorial(mode))RoundedCornerShape(8.dp) else if(mode==1)RoundedCornerShape(22.dp,10.dp,22.dp,22.dp) else RoundedCornerShape(16.dp)
+                val bg=if(sel && !editorial(mode))pal.ink else if(editorial(mode))Color.Transparent else pal.surface.copy(alpha=if(glass(mode)).8f else 1f)
+                val fg=if(sel && !editorial(mode))contrast(bg) else pal.ink
+                Column(Modifier.weight(1f).clip(shape).background(bg).then(if(sel&&editorial(mode)||glass(mode))Modifier.border(1.dp,if(sel)pal.ink else pal.line,shape) else Modifier)
+                    .clickable{pick(d)}.defaultMinSize(minHeight=54.dp).padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    Text(shortDays[i],fontSize=11.sp,color=fg.copy(alpha=.85f))
+                    Text(d.dayOfMonth.toString(),fontSize=17.sp,fontWeight=FontWeight.Bold,color=fg)
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable private fun DayPage(a:MainActivity,mode:Int,pal:Palette,d:LocalDate,weekly:Boolean,now:ZonedDateTime,revision:Int,
+                                    select:(LocalDate)->Unit,detail:(Lesson)->Unit) {
+        val monday=d.minusDays((d.dayOfWeek.value-1).toLong())
+        val days=if(weekly)(0..5).map{monday.plusDays(it.toLong())} else listOf(d)
+        val scroll=rememberScrollState()
+        val offsets=remember(d,weekly){mutableStateListOf(*Array(days.size){0})}
+        val scope=rememberCoroutineScope()
+        var picked by remember(d){mutableStateOf(d)}
+        val snapshot=Data.prefs(a).getString("data","{}")
+        val data=remember(d,weekly,snapshot,revision){days.map{lessons(a,it)}}
+        Column(Modifier.fillMaxSize()){
+            if(weekly) {
+                DayStrip(mode,pal,monday,picked){day->
+                    picked=day;select(day);scope.launch{scroll.animateScrollTo(offsets[days.indexOf(day)].coerceAtLeast(0))}
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            PullToRefreshBox(isRefreshing=a.busy,onRefresh={a.sync()},modifier=Modifier.weight(1f).fillMaxWidth()){
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical=4.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+                    days.forEachIndexed{i,day->
+                        Column(Modifier.fillMaxWidth().onGloballyPositioned{offsets[i]=it.positionInParent().y.roundToInt()},
+                            verticalArrangement=Arrangement.spacedBy(10.dp)){
+                            if(weekly) Text(cap(Data.date(day)),fontSize=22.sp,fontWeight=FontWeight.Bold,color=pal.ink)
+                            val list=data[i]
+                            if(list==null || list.isEmpty()){
+                                Surface(color=pal.surface,shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()){
+                                    Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                                        Text(if(list==null)"Нет подтверждённых данных" else "Нет занятий",fontSize=21.sp,fontWeight=FontWeight.Bold,color=visible(pal.ink,pal.surface))
+                                        if(list==null)Text("Проверьте обновления расписания.",color=visible(pal.muted,pal.surface),fontSize=14.sp)
+                                    }
+                                }
+                            }else{
+                                DayLessons(a,mode,pal,day,list,now,weekly,detail)
+                            }
+                        }
+                    }
+                    Text(if(a.busy)"Обновление…" else Data.prefs(a).getString("status","Нет загруженного расписания").orEmpty(),
+                        color=pal.muted,fontSize=12.sp,modifier=Modifier.padding(bottom=12.dp))
+                }
+            }
+        }
+    }
+
+    @Composable private fun DayLessons(a:MainActivity,mode:Int,pal:Palette,day:LocalDate,list:List<Lesson>,now:ZonedDateTime,
+                                       weekly:Boolean,detail:(Lesson)->Unit){
+        val isToday=day==now.toLocalDate()
+        val minute=now.hour*60+now.minute
+        val active=if(isToday)list.indexOfFirst{(minutes(it.start)?:Int.MAX_VALUE)<=minute&&minute<(minutes(it.end)?:Int.MIN_VALUE)} else -1
+        val upcoming=if(isToday)list.indexOfFirst{(minutes(it.start)?:Int.MIN_VALUE)>minute} else -1
+        val heroIndex=if(weekly||editorial(mode))-1 else if(active>=0)active else if(upcoming>=0)upcoming else if(!isToday)0 else -1
+        Text(count(list.size),fontSize=12.sp,color=pal.muted,fontWeight=FontWeight.SemiBold)
+        if(heroIndex>=0){
+            val lesson=list[heroIndex]
+            val progress=if(active==heroIndex){val start=minutes(lesson.start)?:minute;val end=minutes(lesson.end)?:minute+1
+                ((minute-start).toFloat()/(end-start).coerceAtLeast(1)).coerceIn(0f,1f)}else null
+            Tile(a,mode,pal,lesson,hero=true,compact=false,state=if(active==heroIndex)"Сейчас" else if(isToday)"Следующая пара" else "Первая пара",progress=progress){detail(lesson)}
+        }
+        val remaining=list.filterIndexed{i,_->i!=heroIndex}
+        if(heroIndex>=0&&remaining.isNotEmpty()) Text("РАСПИСАНИЕ ДНЯ",fontSize=11.sp,color=pal.muted,fontWeight=FontWeight.Bold)
+        if(mode==3&&!weekly&&remaining.size==3) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1.15f)) {
+                    Tile(a,mode,pal,remaining[0],hero=false,compact=true,state="",progress=null,minHeight=230){detail(remaining[0])}
+                }
+                Column(Modifier.weight(.85f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    remaining.drop(1).forEach { lesson ->
+                        Tile(a,mode,pal,lesson,hero=false,compact=true,state="",progress=null,minHeight=110){detail(lesson)}
+                    }
+                }
+            }
+        } else if(expressive(mode)&&!weekly&&remaining.size>1) {
+            remaining.chunked(2).forEach { row->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    row.forEach { lesson->Box(Modifier.weight(if(mode==3&&lesson==row.first())1.15f else 1f)){
+                        Tile(a,mode,pal,lesson,hero=false,compact=true,state="",progress=null){detail(lesson)}
+                    } }
+                    if(row.size==1)Spacer(Modifier.weight(1f))
+                }
+            }
+        }else remaining.forEach{lesson->
+            val i=list.indexOf(lesson)
+            val state=if(i==active)"Сейчас" else if(i==upcoming)"Следующая" else ""
+            val progress=if(i==active){val s=minutes(lesson.start)?:minute;val e=minutes(lesson.end)?:minute+1
+                ((minute-s).toFloat()/(e-s).coerceAtLeast(1)).coerceIn(0f,1f)}else null
+            Tile(a,mode,pal,lesson,hero=false,compact=false,state=state,progress=progress){detail(lesson)}
+        }
+    }
+
+    private data class Highlight(val color:Color,val marked:Boolean,val style:Int,val strength:Int)
+    private fun highlight(a:MainActivity,pal:Palette,l:Lesson):Highlight {
+        val p=a.getPreferences(0)
+        val practice=l.type=="Практическое занятие"&&p.getBoolean("highlightPractice",true)
+        val credit=l.type in listOf("Зачёт","Дифференцированный зачёт")&&p.getBoolean("highlightCredit",true)
+        val custom=if(practice)p.getInt("practiceColorCustom",0) else if(credit)p.getInt("creditColorCustom",0) else 0
+        val color=if(custom!=0)Color(custom) else if(practice)pal.practice else if(credit)pal.credit else pal.accent
+        return Highlight(color,practice||credit,p.getInt("highlightStyle",0),p.getInt("highlightStrength",55).coerceIn(0,100))
+    }
+    @Composable private fun Tile(a:MainActivity,mode:Int,pal:Palette,l:Lesson,hero:Boolean,compact:Boolean,state:String,progress:Float?,minHeight:Int=126,click:()->Unit) {
+        val titleLength=l.title.codePointCount(0,l.title.length)
+        val titleSize=when {
+            hero&&titleLength>54->20
+            hero&&titleLength>38->23
+            hero->26
+            compact&&titleLength>42->14
+            compact->17
+            editorial(mode)&&titleLength>48->16
+            else->19
+        }
+        val h=highlight(a,pal,l)
+        val bold=if(a.getPreferences(0).getBoolean("fontClear",false))FontWeight.Bold else FontWeight.SemiBold
+        val isEd=editorial(mode)
+        val isGlass=glass(mode)
+        val shape=when{
+            isEd->RoundedCornerShape(8.dp)
+            expressive(mode)&&hero->RoundedCornerShape(28.dp,28.dp,10.dp,28.dp)
+            expressive(mode)->RoundedCornerShape(24.dp,10.dp,24.dp,24.dp)
+            else->RoundedCornerShape(if(hero)24.dp else 20.dp)
+        }
+        val base=when {
+            hero&&expressive(mode)&&!h.marked->pal.accent
+            compact&&mode==3&&!h.marked->lerp(pal.surface,pal.alt,if(pal.dark).2f else .65f)
+            isEd->pal.bg
+            else->pal.surface
+        }
+        val bg=if(h.marked&&h.style!=1)lerp(base,h.color,.07f+h.strength/100f*.28f)else base
+        val fg=visible(pal.ink,bg)
+        val muted=visible(pal.muted,bg)
+        val head=visible(h.color,bg)
+        val border=if(h.marked&&h.style!=2)BorderStroke((if(h.strength>78)3 else if(h.strength<25)1 else 2).dp,h.color)
+            else if(isGlass)BorderStroke(1.dp,pal.ink.copy(alpha=.18f)) else if(!isEd&&!hero)BorderStroke(1.dp,pal.line) else null
+        if(isEd) {
+            Column {
+                Row(Modifier.fillMaxWidth().clip(shape).background(if(h.marked&&h.style!=1)bg else Color.Transparent)
+                    .then(if(border!=null)Modifier.border(border,shape)else Modifier).clickable(onClick=click).padding(vertical=12.dp,horizontal=6.dp),
+                    horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    Column(Modifier.width(58.dp)){
+                        Text(l.start,fontSize=17.sp,fontWeight=FontWeight.Bold,color=fg)
+                        Text(l.end,fontSize=12.sp,color=muted)
+                    }
+                    if(mode==2)Box(Modifier.width(8.dp).height(48.dp).clip(RoundedCornerShape(8.dp)).background(if(h.marked||state=="Сейчас")h.color else pal.line))
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        Text(listOf("${l.pair} пара",l.shortType,state).filter{it.isNotBlank()}.joinToString(" · "),fontSize=11.sp,color=head,fontWeight=FontWeight.Medium)
+                        Text(l.title,fontSize=if(state=="Сейчас"&&titleLength<=38)24.sp else titleSize.sp,
+                            lineHeight=(titleSize*1.14f).sp,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=bold,color=fg)
+                        if(l.meta.isNotBlank())Text(l.meta,fontSize=13.sp,color=muted)
+                        if(progress!=null)Progress(progress,h.color,pal.line)
+                    }
+                }
+                HorizontalDivider(color=pal.line)
+            }
+            return
+        }
+        if(isGlass&&!hero) {
+            val glassBrush=Brush.linearGradient(listOf(lerp(bg,pal.ink,.05f).copy(alpha=.88f),bg.copy(alpha=.67f)))
+            Row(Modifier.fillMaxWidth().clip(shape).background(glassBrush)
+                .then(if(border!=null)Modifier.border(border,shape)else Modifier).clickable(onClick=click)
+                .padding(horizontal=14.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                if(mode==0) Box(Modifier.width(4.dp).height(42.dp).clip(RoundedCornerShape(8.dp)).background(h.color))
+                else Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(h.color.copy(alpha=.18f)),contentAlignment=Alignment.Center) {
+                    Text(l.pair.toString(),fontWeight=FontWeight.Bold,fontSize=18.sp,color=head)
+                }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Text("${l.pair} пара"+if(l.shortType.isNotBlank())" · ${l.shortType}"else "",fontSize=11.sp,color=head)
+                    Text(l.title,fontSize=if(titleLength>42)14.sp else 16.sp,lineHeight=19.sp,
+                        maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=bold,color=fg)
+                    if(l.meta.isNotBlank())Text(l.meta,fontSize=12.sp,color=muted)
+                    if(state.isNotBlank())Text(state,fontSize=12.sp,color=head)
+                    if(progress!=null)Progress(progress,h.color,pal.line)
+                }
+                Column(horizontalAlignment=Alignment.End) {
+                    Text(l.start,fontSize=14.sp,fontWeight=FontWeight.Bold,color=fg)
+                    if(l.end.isNotBlank())Text(l.end,fontSize=11.sp,color=muted)
+                }
+            }
+            return
+        }
+        val background=if(isGlass)Brush.linearGradient(listOf(lerp(bg,pal.ink,.06f).copy(alpha=.86f),bg.copy(alpha=.64f))) else
+            if(hero&&expressive(mode))Brush.linearGradient(listOf(bg,lerp(bg,if(mode==3&&pal.ref)Color(0xffffb79b)else pal.alt,.24f))) else Brush.linearGradient(listOf(bg,bg))
+        Box(Modifier.fillMaxWidth().clip(shape).background(background).then(if(border!=null)Modifier.border(border,shape)else Modifier)
+            .clickable(onClick=click)){
+            Column(Modifier.fillMaxWidth().defaultMinSize(minHeight=if(compact)minHeight.dp else 0.dp)
+                .padding(if(hero)20.dp else if(compact)14.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(if(hero)10.dp else 6.dp)){
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    if(state.isNotBlank()) Text(state,fontSize=12.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier
+                        .clip(RoundedCornerShape(20.dp)).background(fg.copy(alpha=.10f)).padding(horizontal=9.dp,vertical=5.dp))
+                    Text(l.time,fontSize=if(hero&&mode==3)24.sp else 13.sp,fontWeight=FontWeight.SemiBold,color=fg,
+                        modifier=Modifier.weight(1f),textAlign=if(state.isNotBlank())TextAlign.End else TextAlign.Start)
+                }
+                Text("${l.pair} пара"+if(l.shortType.isNotBlank())" · ${l.shortType}"else "",fontSize=11.sp,fontWeight=FontWeight.Medium,color=if(hero&&expressive(mode))fg else head)
+                Text(l.title,fontSize=titleSize.sp,lineHeight=(titleSize*1.14f).sp,
+                    maxLines=if(compact)2 else if(hero)3 else 2,overflow=TextOverflow.Ellipsis,fontWeight=bold,color=fg)
+                if(l.room.isNotBlank())Text("Ауд. ${l.room}",fontSize=13.sp,fontWeight=FontWeight.Medium,color=muted)
+                if(l.teacher.isNotBlank())Text(l.teacher,fontSize=13.sp,color=muted)
+                if(progress!=null)Progress(progress,fg,fg.copy(alpha=.15f))
+            }
+        }
+    }
+
+    @Composable private fun Progress(value:Float,ink:Color,track:Color) {
+        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(8.dp)).background(track)){
+            Box(Modifier.fillMaxWidth(value.coerceIn(0f,1f)).fillMaxHeight().background(ink))
+        }
+    }
+
+    @Composable fun Preview(a:MainActivity,revision:Int,modifier:Modifier=Modifier) {
+        val mode=mode(a,revision);val pal=palette(a,mode)
+        val samples=listOf(
+            Lesson(2,"История управления","Лекция","","401Ц","10:10–11:40"),
+            Lesson(3,"Самоменеджмент","Практическое занятие","","","12:30–14:00"),
+            Lesson(4,"Философия","Зачёт","","","14:10–15:40")
+        )
+        Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(if(pal.ref)pal.bg else Color.Transparent).padding(8.dp),
+            verticalArrangement=Arrangement.spacedBy(5.dp)) {
+            Text("Предпросмотр · Juice ${if(mode<3)1 else 2} · ${names[mode]}",fontSize=12.sp,color=pal.ink)
+            samples.forEach { l ->
+                val h=highlight(a,pal,l)
+                val base=if(editorial(mode))pal.bg else pal.surface
+                val bg=if(h.marked&&h.style!=1)lerp(base,h.color,.07f+h.strength/100f*.28f)else base
+                val shape=if(editorial(mode))RoundedCornerShape(6.dp) else if(expressive(mode))RoundedCornerShape(14.dp,7.dp,14.dp,14.dp)else RoundedCornerShape(12.dp)
+                val border=if(h.marked&&h.style!=2)BorderStroke((if(h.strength>78)3 else if(h.strength<25)1 else 2).dp,h.color)
+                    else if(glass(mode))BorderStroke(1.dp,pal.line)else null
+                Surface(shape=shape,color=if(glass(mode))bg.copy(alpha=.8f)else bg,border=border,modifier=Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal=10.dp,vertical=7.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                        Text(l.start,fontSize=11.sp,color=visible(h.color,bg),fontWeight=FontWeight.Bold)
+                        Column(Modifier.weight(1f)) {
+                            Text(l.title,fontSize=13.sp,color=visible(pal.ink,bg),maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(l.shortType,fontSize=10.sp,color=visible(pal.muted,bg))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

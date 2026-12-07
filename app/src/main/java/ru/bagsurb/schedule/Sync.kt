@@ -53,22 +53,35 @@ object Sync {
 
     private class Extract : PDFTextStripper() {
         val glyphs = ArrayList<Glyph>()
+        private val glyphIndex = HashMap<String?, HashMap<Long, MutableList<Glyph>>>()
+
+        private fun cellKey(x: Int, y: Int): Long =
+            (x.toLong() shl 32) or (y.toLong() and 0xffffffffL)
 
         override fun processTextPosition(position: TextPosition) {
             if (position.dir == 0f) {
                 val glyph = Glyph(position)
+                val cellX = kotlin.math.floor(glyph.x / 0.8f).toInt()
+                val cellY = kotlin.math.floor(glyph.y / 0.8f).toInt()
+                val cells = glyphIndex.getOrPut(glyph.text) { HashMap() }
                 var duplicate = false
-                for (i in glyphs.size - 1 downTo 0) {
-                    val old = glyphs[i]
-                    if (kotlin.math.abs(old.x - glyph.x) < 0.8f &&
-                        kotlin.math.abs(old.y - glyph.y) < 0.8f &&
-                        old.text == glyph.text
-                    ) {
-                        duplicate = true
-                        break
+                for (dx in -1..1) {
+                    for (dy in -1..1) {
+                        val nearby = cells[cellKey(cellX + dx, cellY + dy)] ?: continue
+                        if (nearby.any { old ->
+                                kotlin.math.abs(old.x - glyph.x) < 0.8f &&
+                                    kotlin.math.abs(old.y - glyph.y) < 0.8f
+                            }) {
+                            duplicate = true
+                            break
+                        }
                     }
+                    if (duplicate) break
                 }
-                if (!duplicate) glyphs.add(glyph)
+                if (!duplicate) {
+                    glyphs.add(glyph)
+                    cells.getOrPut(cellKey(cellX, cellY)) { ArrayList() }.add(glyph)
+                }
             }
             super.processTextPosition(position)
         }
@@ -153,11 +166,7 @@ object Sync {
         var url = URL(normalizeUrl(address))
         if (!academy(url)) throw IOException("Unexpected schedule host")
         if (url.protocol == "http") url = URL("https", url.host, url.file)
-        return try {
-            read(url, limit, 0, postBody)
-        } catch (_: javax.net.ssl.SSLHandshakeException) {
-            read(URL("http", url.host, url.file), limit, 0, postBody)
-        }
+        return read(url, limit, 0, postBody)
     }
 
     @Throws(IOException::class)
@@ -349,17 +358,7 @@ object Sync {
         }
 
         if (links.isEmpty() && secondary.isNotEmpty()) links.addAll(secondary)
-        if (links.isEmpty()) {
-            links.add(
-                URI(
-                    "https",
-                    "bagsurb.ru",
-                    "/rasp/files/Факультет государственного и муниципального управления и экономики/Уровень бакалавриата/Очная форма обучения/Raspisanie GMU OCKA 30.11-2dekabra.pdf",
-                    "v=1796106184",
-                    null
-                ).toASCIIString()
-            )
-        }
+        if (links.isEmpty()) throw IOException("Не удалось найти ссылки на расписание")
 
         val uniqueLinks = ArrayList(LinkedHashSet(links))
         Data.prefs(context).edit().putString("pdf", uniqueLinks[0]).apply()
@@ -367,6 +366,7 @@ object Sync {
         var diagnostic = ""
         val all = JSONObject()
         val dateModTimes = HashMap<String, Long>()
+        val currentCacheKeys = HashSet<String>()
         for (url in uniqueLinks.take(24)) {
             try {
                 val response = fetch(url, 24 * 1024 * 1024)
@@ -376,6 +376,7 @@ object Sync {
                 }
                 val hash = Arrays.toString(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
                 val key = "parsed_v2_$hash"
+                currentCacheKeys.add(key)
                 val prefs = Data.prefs(context)
                 val saved = prefs.getString(key, null)
                 val extracted = if (saved != null) {
@@ -434,7 +435,7 @@ object Sync {
             val key = keys.next()
             val before = cache.optJSONArray(key)
             val after = all.optJSONArray(key)
-            if (before != null || hadSchedule) {
+            if (before != null) {
                 for (pair in 1..4) {
                     val oldLesson = lesson(before, pair)
                     val newLesson = lesson(after, pair)
@@ -457,7 +458,7 @@ object Sync {
 
         val editor = prefs.edit()
         for (key in prefs.all.keys) {
-            if (key.startsWith("parsed_") && !key.startsWith("parsed_v2_")) editor.remove(key)
+            if (key.startsWith("parsed_") && key !in currentCacheKeys) editor.remove(key)
         }
         editor.putString("history", history.toString())
             .putInt("lastChanges", changed)

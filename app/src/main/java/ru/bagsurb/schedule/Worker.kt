@@ -24,7 +24,7 @@ class Worker(context: Context, params: WorkerParameters) : androidx.work.Worker(
         Result.success()
     } catch (e: Exception) {
         Data.prefs(applicationContext).edit().putString("status", "Ошибка обновления: " + e.message).apply()
-        Result.failure()
+        if (e is java.io.IOException) Result.retry() else Result.failure()
     }
 
     companion object {
@@ -61,7 +61,7 @@ class Worker(context: Context, params: WorkerParameters) : androidx.work.Worker(
             val open = PendingIntent.getActivity(context, 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val title = if (newSchedule) "Новое расписание доступно" else "Изменения в расписании"
             val body = if (newSchedule) "Расписание ОГБ-21-3 загружено." else "Обновлено занятий: $changes. Нажмите, чтобы посмотреть подробности."
-            val theme = context.getSharedPreferences(MainActivity::class.java.simpleName + "_preferences", Context.MODE_PRIVATE)
+            val theme = context.getSharedPreferences(MainActivity::class.java.simpleName, Context.MODE_PRIVATE)
             val notification = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_popup_reminder)
                 .setContentTitle(title).setContentText(body)

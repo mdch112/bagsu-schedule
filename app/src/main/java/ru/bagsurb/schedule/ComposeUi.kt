@@ -2,6 +2,7 @@ package ru.bagsurb.schedule
 
 import android.content.SharedPreferences
 import android.graphics.Paint
+import android.os.Build
 import android.view.View
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -78,7 +79,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -87,7 +87,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -121,11 +121,20 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.highlight.Highlight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -163,6 +172,7 @@ private fun MaterialSegmentedChoices(
 }
 
 private val LocalExternalRevision = staticCompositionLocalOf { 0 }
+private val LocalGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 private fun bagsuColorScheme(a: MainActivity): ColorScheme {
     val dark = a.isDarkTheme(a.getPreferences(0))
@@ -238,7 +248,13 @@ internal object ComposeUi {
     }
 
     @JvmStatic
-    fun schedule(a: MainActivity): View = host(a, "compose_schedule") { ScheduleScreen(a) }
+    fun schedule(a: MainActivity): View = host(a, "compose_schedule") {
+        if (JuiceDesign.mode(a, LocalExternalRevision.current) == 6) {
+            ScheduleScreen(a)
+        } else {
+            JuiceDesign.Schedule(a, LocalExternalRevision.current)
+        }
+    }
 
     @JvmStatic
     fun changes(a: MainActivity): View = host(a, "compose_changes") { ChangesScreen(a) }
@@ -252,14 +268,40 @@ internal object ComposeUi {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 val extRev = externalRevision.intValue
+                val preferences = a.getPreferences(0)
+                val fontFamily = when (preferences.getInt("fontFamily", 0)) {
+                    1 -> FontFamily.SansSerif
+                    2 -> FontFamily.Serif
+                    3 -> FontFamily.Monospace
+                    else -> FontFamily.Default
+                }
+                val fontWeight = preferences.getInt("fontWeight", if (preferences.getBoolean("fontClear", false)) 500 else 400).coerceIn(400, 700)
+                val fontSizePercent = preferences.getInt("fontSizePercent", 100).coerceIn(80, 140)
+                val systemDensity = LocalDensity.current
                 val baseStyle = LocalTextStyle.current.copy(
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = fontFamily,
+                    fontWeight = FontWeight(fontWeight),
                     platformStyle = PlatformTextStyle(includeFontPadding = true)
                 )
-                MaterialTheme(colorScheme = bagsuColorScheme(a)) {
-                    CompositionLocalProvider(LocalExternalRevision provides extRev) {
-                        ProvideTextStyle(baseStyle) {
-                            content()
+                CompositionLocalProvider(LocalDensity provides Density(systemDensity.density, systemDensity.fontScale * fontSizePercent / 100f)) {
+                    MaterialTheme(colorScheme = bagsuColorScheme(a)) {
+                        val backdrop = rememberLayerBackdrop()
+                        CompositionLocalProvider(
+                            LocalExternalRevision provides extRev,
+                            LocalGlassBackdrop provides backdrop
+                        ) {
+                            ProvideTextStyle(baseStyle) {
+                                Box(Modifier.fillMaxSize()) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .layerBackdrop(backdrop)
+                                            .background(Brush.verticalGradient(listOf(Color(a.bg), Color(a.bg2))))
+                                            .ambientBackdrop(a)
+                                    )
+                                    content()
+                                }
+                            }
                         }
                     }
                 }
@@ -280,12 +322,9 @@ private fun cardBorder(a: MainActivity): BorderStroke? =
         null
     }
 
+@Suppress("UNUSED_PARAMETER")
 private fun fontWeightForSize(a: MainActivity, sizeSp: Int): FontWeight =
-    if (sizeSp >= 18 && a.getPreferences(0).getBoolean("fontClear", false)) {
-        FontWeight.Medium
-    } else {
-        FontWeight.Normal
-    }
+    FontWeight(a.getPreferences(0).getInt("fontWeight", if (a.getPreferences(0).getBoolean("fontClear", false)) 500 else 400).coerceIn(400, 700))
 
 @Composable
 private fun Modifier.javaRippleClick(
@@ -352,7 +391,7 @@ private fun FancyScrollbar(
     val canScroll = scrollState.maxValue > minDiffPx
     var visible by remember { mutableStateOf(false) }
 
-    LaunchedEffect(scrollState.value, scrollState.isScrollInProgress, scrollState.maxValue) {
+    LaunchedEffect(scrollState.isScrollInProgress, canScroll) {
         if (!canScroll) {
             visible = false
             return@LaunchedEffect
@@ -626,11 +665,57 @@ private fun ModeSwitch(
     weekly: Boolean,
     onSelect: (Boolean) -> Unit
 ) {
-    MaterialSegmentedChoices(
-        options = listOf("Сегодня", "Неделя"),
-        selectedIndex = if (weekly) 1 else 0,
-        onSelect = { onSelect(it == 1) }
-    )
+    val dark = a.isDarkTheme(a.getPreferences(0))
+    val selectedShape = RoundedCornerShape(22.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .floatingGlass(a, 28.dp)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        listOf(false to "Сегодня", true to "Неделя").forEach { (isWeekly, label) ->
+            val selected = weekly == isWeekly
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .then(
+                        if (selected) Modifier
+                            .clip(selectedShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (dark) 0.18f else 0.40f),
+                                        Color.White.copy(alpha = if (dark) 0.05f else 0.12f)
+                                    )
+                                ),
+                                selectedShape
+                            )
+                            .border(
+                                1.dp,
+                                Color.White.copy(alpha = if (dark) 0.46f else 0.76f),
+                                selectedShape
+                            )
+                        else Modifier
+                    )
+                    .javaRippleClick(
+                        a = a,
+                        cornerRadiusDp = 22,
+                        selected = selected,
+                        contentDesc = label + if (selected) ", выбрано" else ""
+                    ) { onSelect(isWeekly) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 15.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = Color(a.ink)
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -651,7 +736,6 @@ private fun ScheduleScreen(a: MainActivity) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
     ) {
         // scheduleTopBox
         Column(
@@ -714,58 +798,63 @@ private fun ScheduleScreen(a: MainActivity) {
                     color = Color(a.ink),
                     modifier = Modifier.weight(1f)
                 )
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .javaRippleClick(
-                            a = a,
-                            circle = true,
-                            contentDesc = "Изменения${if (unread > 0) " $unread" else ""}"
-                        ) {
-                            a.changesPage = true
-                            a.pendingPageAnim = 1
-                            a.showChanges()
-                        },
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.floatingGlass(a, 28.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HeaderGlyphHistory(
-                        accent = a.accent,
-                        badgeTextColor = a.contrast(a.accent),
-                        unread = unread,
-                        modifier = Modifier.size(width = 40.dp, height = 32.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .javaRippleClick(
-                            a = a,
-                            circle = true,
-                            contentDesc = "Обновить расписание"
-                        ) { a.sync() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    HeaderGlyphRefresh(accent = a.accent, modifier = Modifier.fillMaxSize())
-                }
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .javaRippleClick(
-                            a = a,
-                            circle = true,
-                            contentDesc = "Настройки"
-                        ) {
-                            a.savedAppearanceScrollY = 0
-                            a.pendingPageAnim = 1
-                            a.appearance()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    HeaderGlyphGear(
-                        accent = a.accent,
-                        updateAvailable = updateAvail,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .javaRippleClick(
+                                a = a,
+                                circle = true,
+                                contentDesc = "Изменения${if (unread > 0) " $unread" else ""}"
+                            ) {
+                                a.changesPage = true
+                                a.pendingPageAnim = 1
+                                a.showChanges()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        HeaderGlyphHistory(
+                            accent = a.ink,
+                            badgeTextColor = a.contrast(a.ink),
+                            unread = unread,
+                            modifier = Modifier.size(width = 40.dp, height = 32.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .javaRippleClick(
+                                a = a,
+                                circle = true,
+                                contentDesc = "Обновить расписание"
+                            ) { a.sync() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        HeaderGlyphRefresh(accent = a.ink, modifier = Modifier.fillMaxSize())
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .javaRippleClick(
+                                a = a,
+                                circle = true,
+                                contentDesc = "Настройки"
+                            ) {
+                                a.savedAppearanceScrollY = 0
+                                a.pendingPageAnim = 1
+                                a.appearance()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        HeaderGlyphGear(
+                            accent = a.ink,
+                            updateAvailable = updateAvail,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -870,13 +959,16 @@ private fun SchedulePage(
     var pickedDay by remember(curDay) { mutableStateOf(curDay) }
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
-    val dayOffsets = remember(days) { mutableStateListOf(*Array(days.size) { 0 }) }
+    val dayOffsets = remember(days) { IntArray(days.size) }
     val pullState = rememberPullToRefreshState()
 
     val prefs = Data.prefs(a)
     val dataSnapshot = prefs.getString("data", "{}")
     val statusText = if (a.busy) "Обновление…" else prefs.getString("status", "Нет загруженного расписания").orEmpty()
-    val rowsList = remember(days, dataSnapshot) { days.map { Data.rows(a, it) } }
+    val rowsList = remember(days, dataSnapshot) {
+        val schedule = runCatching { JSONObject(dataSnapshot ?: "{}") }.getOrNull()
+        days.map { schedule?.optJSONArray(it.toString()) }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         PullToRefreshBox(
@@ -1139,16 +1231,131 @@ private fun LessonCard(a: MainActivity, o: JSONObject) {
     }
 }
 
+private fun Modifier.ambientBackdrop(a: MainActivity): Modifier =
+    this.drawWithCache {
+        val glowHeight = 560.dp.toPx().coerceAtMost(size.height)
+        val area = Size(size.width, glowHeight)
+        val wash = Brush.verticalGradient(
+            0f to Color(a.accent).copy(alpha = 0.16f),
+            0.58f to Color(a.secondaryAccent).copy(alpha = 0.08f),
+            1f to Color.Transparent,
+            endY = glowHeight
+        )
+        val primary = Brush.radialGradient(
+            0f to Color(a.accent).copy(alpha = 0.62f),
+            0.55f to Color(a.accent).copy(alpha = 0.25f),
+            1f to Color.Transparent,
+            center = Offset(size.width * 0.86f, 115.dp.toPx()),
+            radius = 260.dp.toPx()
+        )
+        val cool = Brush.radialGradient(
+            0f to Color(a.shiftHue(a.accent, 75f)).copy(alpha = 0.40f),
+            0.55f to Color(a.shiftHue(a.accent, 75f)).copy(alpha = 0.16f),
+            1f to Color.Transparent,
+            center = Offset(size.width * 0.48f, 235.dp.toPx()),
+            radius = 280.dp.toPx()
+        )
+        val warm = Brush.radialGradient(
+            0f to Color(a.secondaryAccent).copy(alpha = 0.52f),
+            0.55f to Color(a.secondaryAccent).copy(alpha = 0.22f),
+            1f to Color.Transparent,
+            center = Offset(size.width * 0.10f, 175.dp.toPx()),
+            radius = 255.dp.toPx()
+        )
+        val light = Brush.radialGradient(
+            0f to Color.White.copy(alpha = 0.18f),
+            1f to Color.Transparent,
+            center = Offset(size.width * 0.55f, 145.dp.toPx()),
+            radius = 160.dp.toPx()
+        )
+        onDrawBehind {
+            drawRect(wash, size = area)
+            drawRect(primary, size = area)
+            drawRect(cool, size = area)
+            drawRect(warm, size = area)
+            drawRect(light, size = area)
+        }
+    }
+
 @Composable
-private fun BackPill(label: String, onClick: () -> Unit) {
+private fun Modifier.floatingGlass(a: MainActivity, radius: Dp): Modifier {
+    val dark = a.isDarkTheme(a.getPreferences(0))
+    val highContrast = a.getPreferences(0).getInt("themeContrast", 50) >= 65
+    val shape = RoundedCornerShape(radius)
+    val backdrop = LocalGlassBackdrop.current
+    if (Build.VERSION.SDK_INT >= 33 && backdrop != null && !highContrast) {
+        val tint = Color(a.card).copy(alpha = if (dark) 0.10f else 0.18f)
+        return this.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                blur(10f)
+                lens(refractionHeight = 20f, refractionAmount = 20f)
+            },
+            highlight = { Highlight(width = 1.dp) },
+            shadow = null,
+            onDrawSurface = {
+                drawRoundRect(
+                    color = tint,
+                    cornerRadius = CornerRadius(radius.toPx())
+                )
+            }
+        )
+    }
+
+    val base = Color(a.card)
+    val top = base.copy(alpha = if (highContrast) 1f else if (dark) 0.22f else 0.38f)
+    val bottom = base.copy(alpha = if (highContrast) 1f else if (dark) 0.08f else 0.16f)
+    return this
+        .graphicsLayer {
+            this.shape = shape
+            clip = true
+            shadowElevation = 8.dp.toPx()
+        }
+        .drawWithCache {
+            val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
+            val corner = CornerRadius(r, r)
+            val fill = Brush.verticalGradient(listOf(top, bottom))
+            val sheen = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (dark) 0.14f else 0.30f),
+                0.42f to Color.White.copy(alpha = 0.03f),
+                1f to Color.Transparent
+            )
+            val rim = Brush.linearGradient(
+                0f to Color.White.copy(alpha = if (dark) 0.72f else 0.94f),
+                0.45f to Color.White.copy(alpha = 0.26f),
+                1f to Color(a.ink).copy(alpha = if (dark) 0.32f else 0.18f)
+            )
+            val inset = 0.5.dp.toPx()
+            val rimSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+            val rimCorner = CornerRadius((r - inset).coerceAtLeast(0f))
+            val rimStroke = Stroke(width = 1.dp.toPx())
+            onDrawBehind {
+                drawRoundRect(brush = fill, cornerRadius = corner)
+                if (!highContrast) drawRoundRect(brush = sheen, cornerRadius = corner)
+                drawRoundRect(
+                    brush = rim,
+                    topLeft = Offset(inset, inset),
+                    size = rimSize,
+                    cornerRadius = rimCorner,
+                    style = rimStroke
+                )
+            }
+        }
+}
+@Composable
+private fun BackPill(a: MainActivity, label: String, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .floatingGlass(a, 24.dp),
+        shape = RoundedCornerShape(24.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        BackChevronGlyph(color = MaterialTheme.colorScheme.primary.toArgb(), modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(text = label, maxLines = 1)
+        BackChevronGlyph(color = a.ink, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(text = label, color = Color(a.ink), maxLines = 1)
     }
 }
 
@@ -1174,7 +1381,7 @@ private fun FrostedHeaderAndBottomFade(
     insetBottom: Dp
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        // Top translucent fade under header
+        // Let scrolling content recede gently behind the floating navigation control.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1182,9 +1389,9 @@ private fun FrostedHeaderAndBottomFade(
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        0f to Color((a.bg and 0x00ffffff) or 0xd8000000.toInt()),
-                        0.64f to Color((a.bg and 0x00ffffff) or 0x84000000.toInt()),
-                        1f to Color(a.bg and 0x00ffffff)
+                        0f to Color(a.bg).copy(alpha = 0.72f),
+                        0.52f to Color(a.bg).copy(alpha = 0.38f),
+                        1f to Color.Transparent
                     )
                 )
         )
@@ -1223,15 +1430,22 @@ private fun ChangesScreen(a: MainActivity) {
     val lastCheck = p.getLong("lastCheck", 0L)
     val lastChanges = p.getInt("lastChanges", 0)
     val scrollState = rememberScrollState()
+    val scrollingBackdrop = rememberLayerBackdrop()
+    val baseBackdrop = LocalGlassBackdrop.current
+    val combinedBackdrop = if (baseBackdrop != null) {
+        rememberCombinedBackdrop(baseBackdrop, scrollingBackdrop)
+    } else {
+        scrollingBackdrop
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .layerBackdrop(scrollingBackdrop)
                 .verticalScroll(scrollState)
                 .padding(
                     start = 20.dp + insetLeft,
@@ -1352,10 +1566,12 @@ private fun ChangesScreen(a: MainActivity) {
                     bottom = 10.dp
                 )
         ) {
-            BackPill(label = "Расписание") {
-                a.changesPage = false
-                a.pendingPageAnim = -1
-                a.show()
+            CompositionLocalProvider(LocalGlassBackdrop provides combinedBackdrop) {
+                BackPill(a = a, label = "Расписание") {
+                    a.changesPage = false
+                    a.pendingPageAnim = -1
+                    a.show()
+                }
             }
         }
     }
@@ -1400,7 +1616,6 @@ private fun SettingsScreen(a: MainActivity) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
     ) {
         // settingsTopBox
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1418,13 +1633,8 @@ private fun SettingsScreen(a: MainActivity) {
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(a.card))
-                        .let { m ->
-                            val b = cardBorder(a)
-                            if (b != null) m.border(b, RoundedCornerShape(20.dp)) else m
-                        }
+                        .size(48.dp)
+                        .floatingGlass(a, 24.dp)
                         .javaRippleClick(a = a, circle = true, contentDesc = "Назад") {
                             a.editing = false
                             a.savedAppearanceScrollY = 0
@@ -1448,11 +1658,10 @@ private fun SettingsScreen(a: MainActivity) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(if (hasUpdate) a.accent else a.card))
-                        .let { m ->
-                            val b = if (!hasUpdate) cardBorder(a) else null
-                            if (b != null) m.border(b, RoundedCornerShape(16.dp)) else m
-                        }
+                        .then(
+                            if (hasUpdate) Modifier.background(Color(a.accent))
+                            else Modifier.floatingGlass(a, 16.dp)
+                        )
                         .javaRippleClick(a = a, cornerRadiusDp = 16, selected = hasUpdate) {
                             AppUpdate.action(a)
                         }
@@ -1468,10 +1677,7 @@ private fun SettingsScreen(a: MainActivity) {
                 }
             }
 
-            // Live Preview block
-            SettingsPreviewBlock(
-                a = a,
-                p = p,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
@@ -1480,7 +1686,36 @@ private fun SettingsScreen(a: MainActivity) {
                         end = 20.dp + insetRight,
                         bottom = 6.dp
                     )
-            )
+            ) {
+                JuiceDesign.Settings(a, extRev)
+            }
+            if (JuiceDesign.mode(a, extRev) == 6) {
+                SettingsPreviewBlock(
+                    a = a,
+                    p = p,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 20.dp + insetLeft,
+                            top = 2.dp,
+                            end = 20.dp + insetRight,
+                            bottom = 6.dp
+                        )
+                )
+            } else {
+                JuiceDesign.Preview(
+                    a = a,
+                    revision = extRev,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 20.dp + insetLeft,
+                            top = 2.dp,
+                            end = 20.dp + insetRight,
+                            bottom = 6.dp
+                        )
+                )
+            }
 
             // settingsTabsSlot
             if (layoutMode == 1) {
@@ -2376,50 +2611,43 @@ private fun LessonControlsSection(
         }
     }
 
-    Text(
-        text = "Начертание текста",
-        fontSize = 18.sp,
-        fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
-    )
-    val clear = p.getBoolean("fontClear", false)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        listOf(false to "Мягкое", true to "Чёткое").forEach { (choice, label) ->
-            val sel = clear == choice
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(if (sel) a.accent else a.card))
-                    .let { mod ->
-                        val b = if (!sel) cardBorder(a) else null
-                        if (b != null) mod.border(b, RoundedCornerShape(16.dp)) else mod
-                    }
-                    .javaRippleClick(
-                        a = a,
-                        cornerRadiusDp = 16,
-                        selected = sel,
-                        contentDesc = "$label${if (sel) ", выбрано" else ""}"
-                    ) {
-                        p.edit().putBoolean("fontClear", choice).apply()
-                        onChanged()
-                    }
-                    .padding(horizontal = 8.dp, vertical = 14.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 15.sp,
-                    fontWeight = if (choice) FontWeight.Medium else FontWeight.Normal,
-                    color = Color(if (sel) a.contrast(a.accent) else a.ink),
-                    maxLines = 1
-                )
-            }
+    Text(text = "Шрифт приложения", fontSize = 18.sp, fontWeight = fontWeightForSize(a, 18), color = Color(a.ink))
+    MaterialSegmentedChoices(
+        options = listOf("Система", "Обычный", "Засечки", "Моно"),
+        selectedIndex = p.getInt("fontFamily", 0).coerceIn(0, 3),
+        onSelect = { index ->
+            p.edit().putInt("fontFamily", index).apply()
+            onChanged()
         }
-    }
+    )
+    Text(text = "Насыщенность", fontSize = 16.sp, color = Color(a.ink))
+    MaterialSegmentedChoices(
+        options = listOf("Обычная", "Средняя", "Плотная", "Жирная"),
+        selectedIndex = ((p.getInt("fontWeight", if (p.getBoolean("fontClear", false)) 500 else 400).coerceIn(400, 700) - 400) / 100),
+        onSelect = { index ->
+            p.edit().putInt("fontWeight", 400 + index * 100).apply()
+            onChanged()
+        }
+    )
+    val fontSizePercent = p.getInt("fontSizePercent", 100).coerceIn(80, 140)
+    Text(text = "Размер текста · $fontSizePercent%", fontSize = 16.sp, color = Color(a.ink))
+    JavaSeekBar(
+        value = fontSizePercent - 80,
+        max = 60,
+        accentColor = a.accent,
+        trackColor = a.tone(a.card, a.ink, 0.25f),
+        onValueChange = { value ->
+            p.edit().putInt("fontSizePercent", value + 80).apply()
+            onChanged()
+        },
+        onValueChangeFinished = null,
+        modifier = Modifier.semantics { contentDescription = "Размер текста" }
+    )
+    Text(text = "Пример: История · 10:10–11:40", fontSize = 16.sp, color = Color(a.ink))
+    TextButton(onClick = {
+        p.edit().remove("fontFamily").remove("fontWeight").remove("fontSizePercent").remove("fontClear").apply()
+        onChanged()
+    }) { Text("Сбросить шрифт") }
 }
 
 @Composable

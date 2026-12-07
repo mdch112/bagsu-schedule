@@ -19,7 +19,7 @@ class Widget : AppWidgetProvider() {
     }
 
     override fun onUpdate(c: Context, manager: AppWidgetManager, ids: IntArray) {
-        val theme = c.getSharedPreferences(MainActivity::class.java.simpleName + "_preferences", Context.MODE_PRIVATE)
+        val theme = c.getSharedPreferences(MainActivity::class.java.simpleName, Context.MODE_PRIVATE)
         val background = theme.getInt("background", 0xff15171e.toInt())
         val surface = theme.getInt("surface", 0xff252833.toInt())
         val accent = theme.getInt("accent", 0xffb9c5ff.toInt())
