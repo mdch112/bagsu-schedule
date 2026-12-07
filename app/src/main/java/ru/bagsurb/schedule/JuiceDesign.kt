@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -28,6 +29,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -174,8 +176,12 @@ internal object JuiceDesign {
         val available=AppUpdate.available(a)
         Box(Modifier.fillMaxSize().then(if(pal.ref)Modifier.background(pal.bg) else Modifier)) {
             if(glass(mode)) {
-                Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(pal.accent.copy(alpha=.22f),Color.Transparent),center=Offset(700f,250f),radius=600f)))
-                Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(pal.alt.copy(alpha=.18f),Color.Transparent),center=Offset(120f,850f),radius=700f)))
+                Box(Modifier.fillMaxSize().drawBehind {
+                    drawRect(Brush.radialGradient(listOf(pal.accent.copy(alpha=.22f),Color.Transparent),
+                        center=Offset(size.width*.85f,size.height*.23f),radius=size.width*.75f))
+                    drawRect(Brush.radialGradient(listOf(pal.alt.copy(alpha=.18f),Color.Transparent),
+                        center=Offset(size.width*.15f,size.height*.68f),radius=size.width*.8f))
+                })
             }
             Column(Modifier.fillMaxSize().padding(start=with(density){a.insetLeft.toDp()}+16.dp,
                 end=with(density){a.insetRight.toDp()}+16.dp,top=with(density){a.insetTop.toDp()}+6.dp,
@@ -183,9 +189,21 @@ internal object JuiceDesign {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("БАГСУ  /  ОГБ-21-3",fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=pal.muted)
-                        Text(if(weekly)"Неделя" else cap(selected.format(weekday)),fontSize=if(editorial(mode))32.sp else 30.sp,
-                            fontWeight=if(editorial(mode))FontWeight.Medium else FontWeight.Bold,color=pal.ink)
-                        Text(if(weekly) "Расписание занятий" else selected.format(shortDate),fontSize=13.sp,color=pal.muted)
+                        if(mode==1 && !weekly) {
+                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Text(selected.dayOfMonth.toString(),fontSize=50.sp,fontWeight=FontWeight.Bold,color=pal.ink,lineHeight=52.sp)
+                                Column {
+                                    Text(cap(selected.format(DateTimeFormatter.ofPattern("LLLL",ru))),fontSize=17.sp,fontWeight=FontWeight.Bold,color=pal.ink)
+                                    Text(cap(selected.format(weekday)),fontSize=12.sp,color=pal.muted)
+                                }
+                            }
+                        } else {
+                            if(mode<=2&&!weekly) Text(cap(Data.date(selected)),fontSize=12.sp,color=pal.muted)
+                            Text(if(weekly)"Неделя" else if(mode==0)"Расписание" else if(mode==2)"День" else cap(selected.format(weekday)),
+                                fontSize=if(mode==3)36.sp else if(editorial(mode))32.sp else 30.sp,
+                                fontWeight=if(editorial(mode))FontWeight.Medium else FontWeight.Bold,color=pal.ink)
+                            if(mode>=3||weekly) Text(if(weekly)"Расписание занятий" else selected.format(shortDate),fontSize=13.sp,color=pal.muted)
+                        }
                     }
                     IconButton(onClick={choose=true}) { Icon(Icons.Default.Palette,"Выбрать дизайн",tint=pal.ink) }
                     IconButton(onClick={a.sync()},enabled=!a.busy) { Icon(Icons.Default.Refresh,"Обновить расписание",tint=pal.ink) }
@@ -355,7 +373,18 @@ internal object JuiceDesign {
         }
         val remaining=list.filterIndexed{i,_->i!=heroIndex}
         if(heroIndex>=0&&remaining.isNotEmpty()) Text("РАСПИСАНИЕ ДНЯ",fontSize=11.sp,color=pal.muted,fontWeight=FontWeight.Bold)
-        if(expressive(mode)&&!weekly&&remaining.size>1) {
+        if(mode==3&&!weekly&&remaining.size==3) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1.15f)) {
+                    Tile(a,mode,pal,remaining[0],hero=false,compact=true,state="",progress=null,minHeight=230){detail(remaining[0])}
+                }
+                Column(Modifier.weight(.85f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                    remaining.drop(1).forEach { lesson ->
+                        Tile(a,mode,pal,lesson,hero=false,compact=true,state="",progress=null,minHeight=110){detail(lesson)}
+                    }
+                }
+            }
+        } else if(expressive(mode)&&!weekly&&remaining.size>1) {
             remaining.chunked(2).forEach { row->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
                     row.forEach { lesson->Box(Modifier.weight(if(mode==3&&lesson==row.first())1.15f else 1f)){
@@ -382,7 +411,7 @@ internal object JuiceDesign {
         val color=if(custom!=0)Color(custom) else if(practice)pal.practice else if(credit)pal.credit else pal.accent
         return Highlight(color,practice||credit,p.getInt("highlightStyle",0),p.getInt("highlightStrength",55).coerceIn(0,100))
     }
-    @Composable private fun Tile(a:MainActivity,mode:Int,pal:Palette,l:Lesson,hero:Boolean,compact:Boolean,state:String,progress:Float?,click:()->Unit) {
+    @Composable private fun Tile(a:MainActivity,mode:Int,pal:Palette,l:Lesson,hero:Boolean,compact:Boolean,state:String,progress:Float?,minHeight:Int=126,click:()->Unit) {
         val h=highlight(a,pal,l)
         val bold=if(a.getPreferences(0).getBoolean("fontClear",false))FontWeight.Bold else FontWeight.SemiBold
         val isEd=editorial(mode)
@@ -426,11 +455,35 @@ internal object JuiceDesign {
             }
             return
         }
+        if(isGlass&&!hero) {
+            val glassBrush=Brush.linearGradient(listOf(lerp(bg,pal.ink,.05f).copy(alpha=.88f),bg.copy(alpha=.67f)))
+            Row(Modifier.fillMaxWidth().clip(shape).background(glassBrush)
+                .then(if(border!=null)Modifier.border(border,shape)else Modifier).clickable(onClick=click)
+                .padding(horizontal=14.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                if(mode==0) Box(Modifier.width(4.dp).height(42.dp).clip(RoundedCornerShape(8.dp)).background(h.color))
+                else Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(h.color.copy(alpha=.18f)),contentAlignment=Alignment.Center) {
+                    Text(l.pair.toString(),fontWeight=FontWeight.Bold,fontSize=18.sp,color=head)
+                }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Text("${l.pair} пара"+if(l.shortType.isNotBlank())" · ${l.shortType}"else "",fontSize=11.sp,color=head)
+                    Text(l.title,fontSize=16.sp,fontWeight=bold,color=fg)
+                    if(l.meta.isNotBlank())Text(l.meta,fontSize=12.sp,color=muted)
+                    if(state.isNotBlank())Text(state,fontSize=12.sp,color=head)
+                    if(progress!=null)Progress(progress,h.color,pal.line)
+                }
+                Column(horizontalAlignment=Alignment.End) {
+                    Text(l.start,fontSize=14.sp,fontWeight=FontWeight.Bold,color=fg)
+                    if(l.end.isNotBlank())Text(l.end,fontSize=11.sp,color=muted)
+                }
+            }
+            return
+        }
         val background=if(isGlass)Brush.linearGradient(listOf(lerp(bg,pal.ink,.06f).copy(alpha=.86f),bg.copy(alpha=.64f))) else
-            if(hero&&expressive(mode))Brush.linearGradient(listOf(bg,lerp(bg,if(mode==3)Color(0xffffb79b)else pal.alt,.24f))) else Brush.linearGradient(listOf(bg,bg))
+            if(hero&&expressive(mode))Brush.linearGradient(listOf(bg,lerp(bg,if(mode==3&&pal.ref)Color(0xffffb79b)else pal.alt,.24f))) else Brush.linearGradient(listOf(bg,bg))
         Box(Modifier.fillMaxWidth().clip(shape).background(background).then(if(border!=null)Modifier.border(border,shape)else Modifier)
             .clickable(onClick=click)){
-            Column(Modifier.fillMaxWidth().defaultMinSize(minHeight=if(compact)126.dp else 0.dp)
+            Column(Modifier.fillMaxWidth().defaultMinSize(minHeight=if(compact)minHeight.dp else 0.dp)
                 .padding(if(hero)20.dp else if(compact)14.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(if(hero)10.dp else 6.dp)){
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     if(state.isNotBlank()) Text(state,fontSize=12.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier
@@ -455,13 +508,31 @@ internal object JuiceDesign {
 
     @Composable fun Preview(a:MainActivity,revision:Int,modifier:Modifier=Modifier) {
         val mode=mode(a,revision);val pal=palette(a,mode)
-        Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if(pal.ref)pal.bg else Color.Transparent).padding(8.dp),
-            verticalArrangement=Arrangement.spacedBy(6.dp)){
+        val samples=listOf(
+            Lesson(2,"История управления","Лекция","","401Ц","10:10–11:40"),
+            Lesson(3,"Самоменеджмент","Практическое занятие","","","12:30–14:00"),
+            Lesson(4,"Философия","Зачёт","","","14:10–15:40")
+        )
+        Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(if(pal.ref)pal.bg else Color.Transparent).padding(8.dp),
+            verticalArrangement=Arrangement.spacedBy(5.dp)) {
             Text("Предпросмотр · Juice ${if(mode<3)1 else 2} · ${names[mode]}",fontSize=12.sp,color=pal.ink)
-            Tile(a,mode,pal,Lesson(2,"История управления","Лекция","","401Ц","10:10–11:40"),false,false,"",null){}
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                Box(Modifier.weight(1f)){Tile(a,mode,pal,Lesson(3,"Самоменеджмент","Практическое занятие","","","12:30–14:00"),false,true,"",null){}}
-                Box(Modifier.weight(1f)){Tile(a,mode,pal,Lesson(4,"Философия","Зачёт","","","14:10–15:40"),false,true,"",null){}}
+            samples.forEach { l ->
+                val h=highlight(a,pal,l)
+                val base=if(editorial(mode))pal.bg else pal.surface
+                val bg=if(h.marked&&h.style!=1)lerp(base,h.color,.07f+h.strength/100f*.28f)else base
+                val shape=if(editorial(mode))RoundedCornerShape(6.dp) else if(expressive(mode))RoundedCornerShape(14.dp,7.dp,14.dp,14.dp)else RoundedCornerShape(12.dp)
+                val border=if(h.marked&&h.style!=2)BorderStroke((if(h.strength>78)3 else if(h.strength<25)1 else 2).dp,h.color)
+                    else if(glass(mode))BorderStroke(1.dp,pal.line)else null
+                Surface(shape=shape,color=if(glass(mode))bg.copy(alpha=.8f)else bg,border=border,modifier=Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal=10.dp,vertical=7.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                        Text(l.start,fontSize=11.sp,color=visible(h.color,bg),fontWeight=FontWeight.Bold)
+                        Column(Modifier.weight(1f)) {
+                            Text(l.title,fontSize=13.sp,color=visible(pal.ink,bg),maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(l.shortType,fontSize=10.sp,color=visible(pal.muted,bg))
+                        }
+                    }
+                }
             }
         }
     }
