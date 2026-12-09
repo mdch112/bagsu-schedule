@@ -107,6 +107,42 @@ internal object LessonChanges {
         }
         return out
     }
+    data class Group(val pairs: List<Int>, val detail: Detail)
+    data class Batch(val time: String, val groups: List<Group>)
+    data class Day(val date: String, val batches: List<Batch>)
+    fun pairLabel(pairs: List<Int>): String =
+        if (pairs.size == 1) "${pairs.first()} пара"
+        else pairs.joinToString(", ") + " пары"
+
+    /** One card per lesson date; preserve separate successive revisions within that day. */
+    fun grouped(source: JSONArray): List<Day> {
+        val dates = linkedMapOf<String, MutableList<JSONObject>>()
+        for (i in source.length() - 1 downTo 0) {
+            val item = source.optJSONObject(i) ?: continue
+            if (detail(item) == null) continue
+            dates.getOrPut(item.optString("date")) { mutableListOf() }.add(item)
+        }
+        return dates.map { (date, items) ->
+            // Avoid merging two successive changes of the same pair within one minute.
+            val batches = mutableListOf<MutableList<JSONObject>>()
+            for (item in items) {
+                val last = batches.lastOrNull()
+                if (last == null || last.first().optString("time") != item.optString("time") ||
+                    last.any { it.optInt("pair") == item.optInt("pair") }) {
+                    batches.add(mutableListOf(item))
+                } else last.add(item)
+            }
+            Day(date, batches.map { batch ->
+                val byDetail = linkedMapOf<Detail, MutableList<Int>>()
+                for (item in batch.sortedBy { it.optInt("pair") }) {
+                    val d = detail(item) ?: continue
+                    byDetail.getOrPut(d) { mutableListOf() }.add(item.optInt("pair"))
+                }
+                Batch(batch.first().optString("time"), byDetail.map { (d, pairs) -> Group(pairs.distinct(), d) })
+            })
+        }
+    }
+
     fun lastCount(p: android.content.SharedPreferences, history: JSONArray): Int {
         val stored=p.getInt("lastChanges",0)
         if(stored==0) return 0

@@ -17,7 +17,7 @@ internal object RoomParser {
         return n > 0 && n !in 1900..2099 // avoid mistaking a year for an auditorium
     }
     fun extract(full: String, right: String, allowBareTrailing: Boolean = false): Result {
-        val text = full.trim()
+        val text = full.trim().replace(Regex("\\s+\\.$"), ".")
         val explicit = labeled.find(text)
         if (explicit != null) {
             val value = normalized(explicit.groupValues[1])
