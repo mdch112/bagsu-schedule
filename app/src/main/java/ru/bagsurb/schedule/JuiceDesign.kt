@@ -1,6 +1,12 @@
 package ru.bagsurb.schedule
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -364,7 +370,6 @@ internal object JuiceDesign {
         val active=if(isToday)list.indexOfFirst{(minutes(it.start)?:Int.MAX_VALUE)<=minute&&minute<(minutes(it.end)?:Int.MIN_VALUE)} else -1
         val upcoming=if(isToday)list.indexOfFirst{(minutes(it.start)?:Int.MIN_VALUE)>minute} else -1
         val heroIndex=if(weekly||editorial(mode))-1 else if(active>=0)active else if(upcoming>=0)upcoming else if(!isToday)0 else -1
-        Text(count(list.size),fontSize=12.sp,color=pal.muted,fontWeight=FontWeight.SemiBold)
         if(heroIndex>=0){
             val lesson=list[heroIndex]
             val progress=if(active==heroIndex){val start=minutes(lesson.start)?:minute;val end=minutes(lesson.end)?:minute+1
@@ -372,7 +377,7 @@ internal object JuiceDesign {
             Tile(a,mode,pal,lesson,hero=true,compact=false,state=if(active==heroIndex)"Сейчас" else if(isToday)"Следующая пара" else "Первая пара",progress=progress){detail(lesson)}
         }
         val remaining=list.filterIndexed{i,_->i!=heroIndex}
-        if(heroIndex>=0&&remaining.isNotEmpty()) Text("РАСПИСАНИЕ ДНЯ",fontSize=11.sp,color=pal.muted,fontWeight=FontWeight.Bold)
+        if(heroIndex>=0&&remaining.isNotEmpty()) Text("Остальные пары",fontSize=13.sp,color=pal.muted,fontWeight=FontWeight.Medium)
         if(mode==3&&!weekly&&remaining.size==3) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1.15f)) {
@@ -439,13 +444,13 @@ internal object JuiceDesign {
                 Row(Modifier.fillMaxWidth().clip(shape).background(if(h.marked&&h.style!=1)bg else Color.Transparent)
                     .then(if(border!=null)Modifier.border(border,shape)else Modifier).clickable(onClick=click).padding(vertical=12.dp,horizontal=6.dp),
                     horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    Column(Modifier.width(58.dp)){
-                        Text(l.start,fontSize=17.sp,fontWeight=FontWeight.Bold,color=fg)
-                        Text(l.end,fontSize=12.sp,color=muted)
+                    Column(Modifier.width(94.dp)){
+                        Text(l.time,fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1,softWrap=false)
                     }
                     if(mode==2)Box(Modifier.width(8.dp).height(48.dp).clip(RoundedCornerShape(8.dp)).background(if(h.marked||state=="Сейчас")h.color else pal.line))
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                        Text(listOf("${l.pair} пара",l.shortType,state).filter{it.isNotBlank()}.joinToString(" · "),fontSize=11.sp,color=head,fontWeight=FontWeight.Medium)
+                        Text(listOf("${l.pair} пара",l.shortType).filter{it.isNotBlank()}.joinToString(" · "),fontSize=11.sp,color=head,fontWeight=FontWeight.Medium)
+                        if(state.isNotBlank()) StateLabel(a,state,head,false)
                         Text(l.title,fontSize=if(state=="Сейчас")24.sp else 19.sp,fontWeight=bold,color=fg)
                         if(l.meta.isNotBlank())Text(l.meta,fontSize=13.sp,color=muted)
                         if(progress!=null)Progress(progress,h.color,pal.line)
@@ -466,16 +471,14 @@ internal object JuiceDesign {
                     Text(l.pair.toString(),fontWeight=FontWeight.Bold,fontSize=18.sp,color=head)
                 }
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    Text(l.time,fontSize=13.sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1,softWrap=false)
                     Text("${l.pair} пара"+if(l.shortType.isNotBlank())" · ${l.shortType}"else "",fontSize=11.sp,color=head)
                     Text(l.title,fontSize=16.sp,fontWeight=bold,color=fg)
                     if(l.meta.isNotBlank())Text(l.meta,fontSize=12.sp,color=muted)
-                    if(state.isNotBlank())Text(state,fontSize=12.sp,color=head)
+                    if(state.isNotBlank())StateLabel(a,state,head,false)
                     if(progress!=null)Progress(progress,h.color,pal.line)
                 }
-                Column(horizontalAlignment=Alignment.End) {
-                    Text(l.start,fontSize=14.sp,fontWeight=FontWeight.Bold,color=fg)
-                    if(l.end.isNotBlank())Text(l.end,fontSize=11.sp,color=muted)
-                }
+                // Time is shown above the lesson title.
             }
             return
         }
@@ -486,9 +489,8 @@ internal object JuiceDesign {
             Column(Modifier.fillMaxWidth().defaultMinSize(minHeight=if(compact)minHeight.dp else 0.dp)
                 .padding(if(hero)20.dp else if(compact)14.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(if(hero)10.dp else 6.dp)){
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    if(state.isNotBlank()) Text(state,fontSize=12.sp,fontWeight=FontWeight.Bold,color=fg,modifier=Modifier
-                        .clip(RoundedCornerShape(20.dp)).background(fg.copy(alpha=.10f)).padding(horizontal=9.dp,vertical=5.dp))
-                    Text(l.time,fontSize=if(hero&&mode==3)24.sp else 13.sp,fontWeight=FontWeight.SemiBold,color=fg,
+                    if(state.isNotBlank()) StateLabel(a,state,fg,true)
+                    Text(l.time,fontSize=13.sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1,softWrap=false,
                         modifier=Modifier.weight(1f),textAlign=if(state.isNotBlank())TextAlign.End else TextAlign.Start)
                 }
                 Text("${l.pair} пара"+if(l.shortType.isNotBlank())" · ${l.shortType}"else "",fontSize=11.sp,fontWeight=FontWeight.Medium,color=if(hero&&expressive(mode))fg else head)
@@ -497,6 +499,43 @@ internal object JuiceDesign {
                 if(l.teacher.isNotBlank())Text(l.teacher,fontSize=13.sp,color=muted)
                 if(progress!=null)Progress(progress,fg,fg.copy(alpha=.15f))
             }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable fun LiveIndicatorSettings(a:MainActivity,p:android.content.SharedPreferences,onChanged:()->Unit) {
+        val mode=p.getInt("liveIndicatorMode",2).coerceIn(0,2)
+        Text("Индикатор текущей пары",fontSize=18.sp,color=Color(a.ink))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("Выкл.","Статичный","Пульсация").forEachIndexed { index,label ->
+                SegmentedButton(selected=mode==index,onClick={
+                    p.edit().putInt("liveIndicatorMode",index).apply();onChanged()
+                },shape=SegmentedButtonDefaults.itemShape(index,3)) { Text(label,maxLines=1,fontSize=12.sp) }
+            }
+        }
+        StateLabel(a,"Сейчас",Color(a.ink),true)
+        Text("Светящаяся точка рядом с текущей парой.",fontSize=12.sp,color=Color(a.muted))
+    }
+    @Composable private fun StateLabel(a:MainActivity,state:String,ink:Color,pill:Boolean) {
+        val mode=a.getPreferences(0).getInt("liveIndicatorMode",2).coerceIn(0,2)
+        Row(Modifier.then(if(pill)Modifier.clip(RoundedCornerShape(20.dp)).background(ink.copy(alpha=.10f))
+            .padding(horizontal=9.dp,vertical=5.dp) else Modifier),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+            if(state=="Сейчас"&&mode!=0) {
+                val pulse=if(mode==2) {
+                    val animation=rememberInfiniteTransition(label="live")
+                    val value by animation.animateFloat(initialValue=.3f,targetValue=1f,
+                        animationSpec=infiniteRepeatable(tween(1000),RepeatMode.Reverse),label="liveGlow")
+                    value
+                } else 1f
+                val glow=Color(0xff65d88d)
+                Canvas(Modifier.size(13.dp)) {
+                    drawCircle(glow.copy(alpha=.20f*pulse),radius=size.minDimension/2f)
+                    drawCircle(glow.copy(alpha=.42f*pulse),radius=size.minDimension*.38f)
+                    drawCircle(glow.copy(alpha=.55f+.45f*pulse),radius=size.minDimension*.25f)
+                }
+            }
+            Text(state,fontSize=12.sp,fontWeight=FontWeight.Bold,color=ink)
         }
     }
 
