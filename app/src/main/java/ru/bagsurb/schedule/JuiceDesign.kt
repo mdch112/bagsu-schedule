@@ -365,45 +365,27 @@ internal object JuiceDesign {
 
     @Composable private fun DayLessons(a:MainActivity,mode:Int,pal:Palette,day:LocalDate,list:List<Lesson>,now:ZonedDateTime,
                                        weekly:Boolean,detail:(Lesson)->Unit){
-        val isToday=day==now.toLocalDate()
-        val minute=now.hour*60+now.minute
-        val active=if(isToday)list.indexOfFirst{(minutes(it.start)?:Int.MAX_VALUE)<=minute&&minute<(minutes(it.end)?:Int.MIN_VALUE)} else -1
-        val upcoming=if(isToday)list.indexOfFirst{(minutes(it.start)?:Int.MIN_VALUE)>minute} else -1
-        val heroIndex=if(weekly||editorial(mode))-1 else if(active>=0)active else if(upcoming>=0)upcoming else if(!isToday)0 else -1
-        if(heroIndex>=0){
-            val lesson=list[heroIndex]
-            val progress=if(active==heroIndex){val start=minutes(lesson.start)?:minute;val end=minutes(lesson.end)?:minute+1
-                ((minute-start).toFloat()/(end-start).coerceAtLeast(1)).coerceIn(0f,1f)}else null
-            Tile(a,mode,pal,lesson,hero=true,compact=false,state=if(active==heroIndex)"Сейчас" else if(isToday)"Следующая пара" else "Первая пара",progress=progress){detail(lesson)}
-        }
-        val remaining=list.filterIndexed{i,_->i!=heroIndex}
-        if(heroIndex>=0&&remaining.isNotEmpty()) Text("Остальные пары",fontSize=13.sp,color=pal.muted,fontWeight=FontWeight.Medium)
-        if(mode==3&&!weekly&&remaining.size==3) {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(1.15f)) {
-                    Tile(a,mode,pal,remaining[0],hero=false,compact=true,state="",progress=null,minHeight=230){detail(remaining[0])}
-                }
-                Column(Modifier.weight(.85f),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                    remaining.drop(1).forEach { lesson ->
-                        Tile(a,mode,pal,lesson,hero=false,compact=true,state="",progress=null,minHeight=110){detail(lesson)}
-                    }
-                }
+        // A timetable is chronological, even when a lesson is highlighted.
+        val ordered = list.sortedWith(compareBy<Lesson> { minutes(it.start) ?: Int.MAX_VALUE }.thenBy { it.pair })
+        val isToday = day == now.toLocalDate()
+        val minute = now.hour * 60 + now.minute
+        val upcoming = if(isToday) ordered.indexOfFirst { (minutes(it.start) ?: Int.MIN_VALUE) > minute } else -1
+        ordered.forEachIndexed { index, lesson ->
+            val start = minutes(lesson.start)
+            val end = minutes(lesson.end)
+            val validTime = start != null && end != null && end > start
+            val active = isToday && validTime && minute >= start!! && minute < end!!
+            val completed = validTime && (day.isBefore(now.toLocalDate()) || (isToday && minute >= end!!))
+            val state = when {
+                active -> "Сейчас"
+                completed -> "Завершена"
+                index == upcoming -> "Следующая"
+                isToday && validTime && minute < start!! -> "Позже"
+                else -> ""
             }
-        } else if(expressive(mode)&&!weekly&&remaining.size>1) {
-            remaining.chunked(2).forEach { row->
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    row.forEach { lesson->Box(Modifier.weight(if(mode==3&&lesson==row.first())1.15f else 1f)){
-                        Tile(a,mode,pal,lesson,hero=false,compact=true,state="",progress=null){detail(lesson)}
-                    } }
-                    if(row.size==1)Spacer(Modifier.weight(1f))
-                }
-            }
-        }else remaining.forEach{lesson->
-            val i=list.indexOf(lesson)
-            val state=if(i==active)"Сейчас" else if(i==upcoming)"Следующая" else ""
-            val progress=if(i==active){val s=minutes(lesson.start)?:minute;val e=minutes(lesson.end)?:minute+1
-                ((minute-s).toFloat()/(e-s).coerceAtLeast(1)).coerceIn(0f,1f)}else null
-            Tile(a,mode,pal,lesson,hero=false,compact=false,state=state,progress=progress){detail(lesson)}
+            val progress = if(active) ((minute - start!!).toFloat() / (end!! - start)).coerceIn(0f,1f) else null
+            val hero = !weekly && !editorial(mode) && active
+            Tile(a,mode,pal,lesson,hero=hero,compact=false,state=state,progress=progress) { detail(lesson) }
         }
     }
 
