@@ -295,10 +295,12 @@ object Sync {
         PDFBoxResourceLoader.init(context)
         val links = ArrayList<String>()
         val secondary = ArrayList<String>()
+        var discoveryFailure: Exception? = null
 
         try {
             collectPdfLinks(postPage(Data.SITE, DEFAULT_FORM_BODY), links, secondary)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+                discoveryFailure = error
         }
 
         if (links.isEmpty()) {
@@ -306,7 +308,8 @@ object Sync {
                 val indexDoc = page(SCHEDULE_INDEX)
                 collectPdfLinks(indexDoc, links, secondary)
                 discoverFromForms(indexDoc, links, secondary)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                discoveryFailure = error
             }
         }
 
@@ -317,7 +320,8 @@ object Sync {
                 for (frame in doc.select("iframe[src]")) {
                     try {
                         collectPdfLinks(page(frame.absUrl("src")), links, secondary)
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                discoveryFailure = error
                     }
                 }
 
@@ -350,20 +354,23 @@ object Sync {
                                 queue.add(url)
                             }
                         }
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                discoveryFailure = error
                     }
                 }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                discoveryFailure = error
             }
         }
 
         if (links.isEmpty() && secondary.isNotEmpty()) links.addAll(secondary)
-        if (links.isEmpty()) throw IOException("Не удалось найти ссылки на расписание")
+        if (links.isEmpty()) throw IOException("Не удалось найти ссылки на расписание", discoveryFailure)
 
         val uniqueLinks = ArrayList(LinkedHashSet(links))
         Data.prefs(context).edit().putString("pdf", uniqueLinks[0]).apply()
 
         var diagnostic = ""
+        var lastFailure: Exception? = null
         val all = JSONObject()
         val dateModTimes = HashMap<String, Long>()
         val currentCacheKeys = HashSet<String>()
@@ -375,7 +382,7 @@ object Sync {
                     throw IOException("Not a PDF")
                 }
                 val hash = Arrays.toString(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
-                val key = "parsed_v2_$hash"
+                val key = "parsed_v3_$hash"
                 currentCacheKeys.add(key)
                 val prefs = Data.prefs(context)
                 val saved = prefs.getString(key, null)
@@ -408,13 +415,15 @@ object Sync {
                 }
             } catch (error: Exception) {
                 diagnostic = "${error.javaClass.simpleName}: ${error.message}"
+                lastFailure = error
             }
         }
 
         if (all.length() == 0) {
             throw IOException(
                 "PDF: ${uniqueLinks.size} ссылок. " +
-                    (if (diagnostic.isEmpty()) "Таблица ОГБ-21-3 не распознана" else diagnostic)
+                    (if (diagnostic.isEmpty()) "Таблица ОГБ-21-3 не распознана" else diagnostic),
+                lastFailure
             )
         }
 
@@ -466,6 +475,7 @@ object Sync {
             .putLong("lastCheck", System.currentTimeMillis())
             .putString("data", cache.toString())
             .putString("status", "Обновлено: $now")
+            .remove("syncDiagnostic")
             .apply()
 
         if (changed > 0 || (!hadSchedule && all.length() > 0)) {
@@ -624,19 +634,20 @@ object Sync {
 
                 val lines = ArrayList<String>()
                 var room = ""
+                var seenTypeOrTeacher = false
                 for (y in yValues) {
                     if (y > top && y < bottom) {
-                        var text = line(glyphs, left, right - (right - left) * 0.14f, y)
-                        val roomText = line(glyphs, right - (right - left) * 0.14f, right, y)
-                            .replace(Regex("\\s+"), "")
-                        if (roomText.matches(Regex("\\d{2,4}[Цц]\\.?"))) room = roomText
+                        val full = line(glyphs, left, right, y)
+                        val rightText = line(glyphs, right - (right - left) * 0.18f, right, y)
+                        val parsed = RoomParser.extract(full, rightText, seenTypeOrTeacher)
+                        if (parsed.room != null) room = parsed.room
+                        val text = parsed.text
                         if (text.isNotEmpty()) {
-                            val roomMatcher = Pattern.compile("\\s+(\\d{2,4}[Цц]?)\\.?$").matcher(text)
-                            if (roomMatcher.find()) {
-                                room = roomMatcher.group(1) ?: room
-                                text = text.substring(0, roomMatcher.start()).trim()
+                            lines.add(text)
+                            if (typeExact.matcher(text).matches() || typeTrail.matcher(text).matches() ||
+                                text.matches(Regex("(?iu)^(канд|д-р|доктор|преподаватель|старший\\s+преподаватель|доцент|профессор).*"))) {
+                                seenTypeOrTeacher = true
                             }
-                            if (text.isNotEmpty()) lines.add(text)
                         }
                     }
                 }

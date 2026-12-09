@@ -125,7 +125,7 @@ internal object SchedulePage {
         } else {
             a.renderInto(container, curDay)
         }
-        a.add(container, a.txt(if (a.busy) "Обновление…" else Data.prefs(a).getString("status", "Нет загруженного расписания"), 12, 0xffaeb4c3.toInt()))
+        a.add(container, a.txt(if (a.busy) "Обновление…" else SyncStatus.display(a), 12, 0xffaeb4c3.toInt()))
         return sc
     }
 }
