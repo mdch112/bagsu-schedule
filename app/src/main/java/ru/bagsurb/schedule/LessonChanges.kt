@@ -73,8 +73,16 @@ internal object LessonChanges {
     fun before(o: JSONObject): JSONArray = o.optJSONArray("beforeLessons") ?: legacy(o.optString("before"))
     fun after(o: JSONObject): JSONArray = o.optJSONArray("afterLessons") ?: legacy(o.optString("after"))
     data class Field(val label: String, val before: String, val after: String)
-    data class Detail(val kind: String, val title: String, val fields: List<Field>)
-    private fun summary(row: JSONObject): String = keys.map { row.optString(it) }.filter { it.isNotBlank() }.joinToString(" · ")
+    data class Detail(val kind: String, val title: String, val fields: List<Field>, val oldSummary: String, val newSummary: String)
+    private fun summary(row: JSONObject): String = listOf(
+        row.optString("title").ifBlank { "Дисциплина не указана" },
+        "Преподаватель: " + row.optString("teacher").ifBlank { "не указан" },
+        "Аудитория: " + row.optString("room").ifBlank { "не указана" },
+        row.optString("type")
+    ).filter { it.isNotBlank() }.joinToString(" · ")
+    private fun summary(rows: List<JSONObject>): String = rows.joinToString("\n\n") { summary(it) }
+    fun heading(detail: Detail): String = if(detail.kind != "Изменено") detail.kind else
+        "Изменено: " + detail.fields.joinToString(", ") { it.label.lowercase(Locale.ROOT) }
 
     fun detail(before: JSONArray, after: JSONArray): Detail? {
         val b = normalized(before)
@@ -82,7 +90,7 @@ internal object LessonChanges {
         if (b.map(::sortKey) == a.map(::sortKey)) return null
         if (b.size > 1 || a.size > 1) return Detail(
             if(b.isEmpty()) "Добавлено" else if(a.isEmpty()) "Отменено" else "Изменено",
-            "",listOf(Field("Занятия",b.joinToString("\n",transform=::summary),a.joinToString("\n",transform=::summary))))
+            "",listOf(Field("Занятия",b.joinToString("\n",transform=::summary),a.joinToString("\n",transform=::summary))),summary(b),summary(a))
         val old = b.firstOrNull()
         val new = a.firstOrNull()
         val title = if(old == null || new == null || canonical(old.optString("title")) == canonical(new.optString("title")))
@@ -91,7 +99,7 @@ internal object LessonChanges {
             val x=old?.optString(k).orEmpty(); val y=new?.optString(k).orEmpty()
             if(canonical(x)==canonical(y) || (k=="title" && title.isNotEmpty())) null else Field(labels[i],x,y)
         }
-        return Detail(if(old==null) "Добавлено" else if(new==null) "Отменено" else "Изменено",title,fields)
+        return Detail(if(old==null) "Добавлено" else if(new==null) "Отменено" else "Изменено",title,fields,summary(b),summary(a))
     }
     fun detail(o: JSONObject): Detail? = detail(before(o),after(o))
     fun entry(date:String,pair:Int,before:JSONArray,after:JSONArray,time:String): JSONObject? {

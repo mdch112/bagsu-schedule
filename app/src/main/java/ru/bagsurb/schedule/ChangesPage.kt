@@ -37,14 +37,9 @@ internal object ChangesPage {
                 for(batch in day.batches) {
                     for(group in batch.groups) {
                         val detail = group.detail
-                        a.add(tile, a.txt(LessonChanges.pairLabel(group.pairs)+" · "+
-                            if(detail.kind=="Изменено" && detail.fields.size==1) detail.fields[0].label else detail.kind,14,a.accent))
-                        if(detail.title.isNotBlank()) a.add(tile,a.txt(detail.title,17,-1))
-                        for(field in detail.fields) {
-                            if(detail.fields.size>1 || detail.kind!="Изменено") a.add(tile,a.txt(field.label,12,a.muted))
-                            if(detail.kind!="Добавлено") a.add(tile,a.txt("Было: "+field.before.ifBlank{"Не указано"},14,a.muted))
-                            if(detail.kind!="Отменено") a.add(tile,a.txt((if(detail.kind=="Добавлено") "" else "Стало: ")+field.after.ifBlank{"Не указано"},15,-1))
-                        }
+                        a.add(tile,a.txt(LessonChanges.pairLabel(group.pairs)+" · "+LessonChanges.heading(detail),14,a.accent))
+                        if(detail.oldSummary.isNotBlank()) a.add(tile,a.txt("Было: "+detail.oldSummary,14,a.muted))
+                        if(detail.newSummary.isNotBlank()) a.add(tile,a.txt((if(detail.kind=="Добавлено") "Добавлено: " else "Стало: ")+detail.newSummary,15,-1))
                     }
                     if(batch.time.isNotBlank()) a.add(tile,a.txt("Проверено: "+batch.time,12,a.muted))
                 }

@@ -1511,30 +1511,16 @@ private fun ChangesScreen(a: MainActivity) {
                                     if (groupIndex > 0) androidx.compose.material3.HorizontalDivider(color = Color(a.muted).copy(alpha = .18f))
                                     val detail = group.detail
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            LessonChanges.pairLabel(group.pairs) + " · " +
-                                                when (detail.kind) {
-                                                    "Добавлено" -> "Добавлено"
-                                                    "Отменено" -> "Отменено"
-                                                    else -> if (detail.fields.size == 1) detail.fields[0].label else "Изменено"
-                                                },
-                                            fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(a.accent)
-                                        )
-                                        if (detail.title.isNotBlank()) Text(detail.title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color(a.ink))
-                                        for (field in detail.fields) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                if (detail.fields.size > 1 || detail.kind != "Изменено") {
-                                                    Text(field.label, fontSize = 12.sp, color = Color(a.muted))
-                                                }
-                                                if (detail.kind != "Добавлено") Text(
-                                                    "Было: " + field.before.ifBlank { "Не указано" },
-                                                    fontSize = 14.sp, color = Color(a.muted)
-                                                )
-                                                if (detail.kind != "Отменено") Text(
-                                                    (if (detail.kind == "Добавлено") "" else "Стало: ") + field.after.ifBlank { "Не указано" },
-                                                    fontSize = 15.sp, color = Color(a.ink)
-                                                )
-                                            }
+                                        Text(LessonChanges.pairLabel(group.pairs) + " · " + LessonChanges.heading(detail),
+                                            fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(a.accent))
+                                        if (detail.oldSummary.isNotBlank()) {
+                                            Text("Было", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(a.muted))
+                                            Text(detail.oldSummary, fontSize = 14.sp, color = Color(a.muted))
+                                        }
+                                        if (detail.newSummary.isNotBlank()) {
+                                            Text(if (detail.kind == "Добавлено") "Добавлено" else "Стало",
+                                                fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(a.accent))
+                                            Text(detail.newSummary, fontSize = 15.sp, color = Color(a.ink))
                                         }
                                     }
                                 }
@@ -2494,6 +2480,8 @@ private fun LessonControlsSection(
     val hlPractice = p.getBoolean("highlightPractice", true)
     val hlCredit = p.getBoolean("highlightCredit", true)
 
+    JuiceDesign.LiveIndicatorSettings(a, p, onChanged)
+    Spacer(Modifier.height(6.dp))
     Text(
         text = "Выделение пар",
         fontSize = 18.sp,
