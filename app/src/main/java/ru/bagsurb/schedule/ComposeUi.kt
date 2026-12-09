@@ -1220,11 +1220,11 @@ private fun ChangesScreen(a: MainActivity) {
     val p = Data.prefs(a)
     val historyStr = p.getString("history", "[]")
     val history = remember(historyStr) {
-        runCatching { JSONArray(historyStr) }.getOrElse { JSONArray() }
+        runCatching { LessonChanges.cleanHistory(JSONArray(historyStr)) }.getOrElse { JSONArray() }
     }
     val status = SyncStatus.display(a)
     val lastCheck = p.getLong("lastCheck", 0L)
-    val lastChanges = p.getInt("lastChanges", 0)
+    val lastChanges = LessonChanges.lastCount(p, history)
     val scrollState = rememberScrollState()
 
     Box(
@@ -1281,8 +1281,7 @@ private fun ChangesScreen(a: MainActivity) {
             } else {
                 for (i in history.length() - 1 downTo 0) {
                     val o = history.optJSONObject(i) ?: continue
-                    val old = o.optString("before")
-                    val now = o.optString("after")
+                    val detail = LessonChanges.detail(o) ?: continue
                     val dateLabel = runCatching {
                         Data.date(LocalDate.parse(o.optString("date")))
                     }.getOrDefault(o.optString("date"))
@@ -1305,23 +1304,28 @@ private fun ChangesScreen(a: MainActivity) {
                                 color = Color(a.accent)
                             )
                             Text(
-                                text = if (old.isEmpty()) "Добавлено" else if (now.isEmpty()) "Отменено" else "Изменено",
-                                fontSize = 16.sp,
-                                color = Color(a.ink)
+                                text = when(detail.kind) {
+                                    "Добавлено" -> "＋ Добавлено занятие"
+                                    "Отменено" -> "− Отменено занятие"
+                                    else -> "↔ " + if(detail.fields.size==1) detail.fields[0].label else "Изменено занятие"
+                                },
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(a.accent)
                             )
-                            if (old.isNotEmpty()) {
-                                Text(
-                                    text = "Было: $old",
-                                    fontSize = 14.sp,
-                                    color = Color(a.muted)
-                                )
-                            }
-                            if (now.isNotEmpty()) {
-                                Text(
-                                    text = "Стало: $now",
-                                    fontSize = 15.sp,
-                                    color = Color(a.ink)
-                                )
+                            if(detail.title.isNotBlank()) Text(detail.title,fontSize=18.sp,fontWeight=FontWeight.Medium,color=Color(a.ink))
+                            for(field in detail.fields) {
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(field.label,fontSize=12.sp,color=Color(a.muted))
+                                    if(detail.kind != "Добавлено") Text(
+                                        "Было: " + field.before.ifBlank { "Не указано" },
+                                        fontSize=14.sp,color=Color(a.muted)
+                                    )
+                                    if(detail.kind != "Отменено") Text(
+                                        "Стало: " + field.after.ifBlank { "Не указано" },
+                                        fontSize=15.sp,color=Color(a.ink),fontWeight=FontWeight.Medium
+                                    )
+                                }
                             }
                             Text(
                                 text = o.optString("time"),

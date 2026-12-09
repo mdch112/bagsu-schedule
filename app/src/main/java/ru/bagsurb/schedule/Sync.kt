@@ -376,7 +376,7 @@ object Sync {
                     throw IOException("Not a PDF")
                 }
                 val hash = Arrays.toString(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
-                val key = "parsed_v3_$hash"
+                val key = "parsed_v4_$hash"
                 val prefs = Data.prefs(context)
                 val saved = prefs.getString(key, null)
                 val extracted = if (saved != null) {
@@ -422,7 +422,9 @@ object Sync {
 
         val prefs = Data.prefs(context)
         val cache = JSONObject(prefs.getString("data", "{}") ?: "{}")
-        var history = JSONArray(prefs.getString("history", "[]") ?: "[]")
+        val rawHistory = JSONArray(prefs.getString("history", "[]") ?: "[]")
+        var history = LessonChanges.cleanHistory(rawHistory)
+        val removedFalse = rawHistory.length() - history.length()
         val hadSchedule = cache.length() > 0
         if (!prefs.getBoolean("historyV2", false)) {
             history = JSONArray()
@@ -439,17 +441,11 @@ object Sync {
             val after = all.optJSONArray(key)
             if (before != null || hadSchedule) {
                 for (pair in 1..4) {
-                    val oldLesson = lesson(before, pair)
-                    val newLesson = lesson(after, pair)
-                    if (oldLesson != newLesson) {
-                        history.put(
-                            JSONObject()
-                                .put("date", key)
-                                .put("pair", pair)
-                                .put("before", oldLesson)
-                                .put("after", newLesson)
-                                .put("time", now)
-                        )
+                    val oldLesson = LessonChanges.pair(before, pair)
+                    val newLesson = LessonChanges.pair(after, pair)
+                    val entry = LessonChanges.entry(key, pair, oldLesson, newLesson, now)
+                    if (entry != null) {
+                        history.put(entry)
                         changed++
                     }
                 }
@@ -460,11 +456,11 @@ object Sync {
 
         val editor = prefs.edit()
         for (key in prefs.all.keys) {
-            if (key.startsWith("parsed_") && !key.startsWith("parsed_v3_")) editor.remove(key)
+            if (key.startsWith("parsed_") && !key.startsWith("parsed_v4_")) editor.remove(key)
         }
         editor.putString("history", history.toString())
             .putInt("lastChanges", changed)
-            .putInt("unread", prefs.getInt("unread", 0) + changed)
+            .putInt("unread", (prefs.getInt("unread", 0) - removedFalse).coerceAtLeast(0) + changed)
             .putLong("lastCheck", System.currentTimeMillis())
             .putString("data", cache.toString())
             .putString("status", "Обновлено: $now")
@@ -474,22 +470,6 @@ object Sync {
         if (changed > 0 || (!hadSchedule && all.length() > 0)) {
             Worker.notifyScheduleChanged(context, changed, !hadSchedule && all.length() > 0)
         }
-    }
-
-    private fun lesson(array: JSONArray?, pair: Int): String {
-        if (array == null) return ""
-        val result = StringBuilder()
-        for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index)
-            if (item != null && item.optInt("pair") == pair) {
-                if (result.isNotEmpty()) result.append('\n')
-                result.append(item.optString("title"))
-                    .append(" · ").append(item.optString("teacher"))
-                    .append(" · ").append(item.optString("room"))
-                    .append(" · ").append(item.optString("type"))
-            }
-        }
-        return result.toString()
     }
 
     @Throws(Exception::class)

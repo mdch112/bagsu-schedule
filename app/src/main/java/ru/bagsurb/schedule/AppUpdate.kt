@@ -326,7 +326,7 @@ object AppUpdate {
                     if (manual) {
                         AlertDialog.Builder(activity)
                             .setTitle("Не удалось проверить обновления")
-                            .setMessage("Причина: ${error.javaClass.simpleName}: ${error.message}")
+                            .setMessage(UpdateStatus.message(activity,error,false))
                             .setPositiveButton("Повторить") { _, _ -> check(activity, true) }
                             .setNeutralButton("GitHub") { _, _ ->
                                 activity.startActivity(
@@ -466,7 +466,7 @@ object AppUpdate {
                     if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                     Toast.makeText(
                         activity,
-                        "Не удалось скачать или проверить APK: ${error.message}",
+                        UpdateStatus.message(activity,error,true),
                         Toast.LENGTH_LONG
                     ).show()
                 }
