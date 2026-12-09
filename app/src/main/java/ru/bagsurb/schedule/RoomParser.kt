@@ -3,11 +3,11 @@ package ru.bagsurb.schedule
 /** Extract only plausible room tokens; keep the rest of the lesson line intact. */
 internal object RoomParser {
     data class Result(val text: String, val room: String?)
-    private const val TOKEN = "[0-9]{2,4}(?:[\\s\\u00a0]*[ЦцCcСсАаБбВвAaBb])?"
+    private const val TOKEN = "[0-9](?:[\\s\\u00a0]*[0-9]){1,3}(?:[\\s\\u00a0]*[ЦцCcСсАаБбВвAaBb])?"
     private val whole = Regex("^($TOKEN)\\.?$")
     private val labeled = Regex("(?iu)(?:^|\\s)(?:ауд(?:итория)?\\.?|каб(?:инет)?\\.?)\\s*[:№]?\\s*($TOKEN)\\.?$")
     private val trailing = Regex("(?iu)\\s+($TOKEN)\\.?$")
-    private val strongTrailing = Regex("(?iu)\\s+([0-9]{2,4}[\\s\\u00a0]*[ЦцCcСсАаБбВвAaBb])\\.?$")
+    private val strongTrailing = Regex("(?iu)\\s+([0-9](?:[\\s\\u00a0]*[0-9]){1,3}[\\s\\u00a0]*[ЦцCcСсАаБбВвAaBb])\\.?$")
     private val teacher = Regex("(?iu)[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?\\s+[А-ЯЁ]\\.\\s*[А-ЯЁ]\\.?")
     private val lessonType = Regex("(?iu)(?:^|\\s)(?:ПЗ|ЛК|ЛЕК|СРС|ЛАБ|СЕМ|ЭКЗ|КОНС|ЗАЧ[ЕЁ]Т|ЛЕКЦИЯ|ПРАКТИКА)$")
     private fun normalized(s: String) = s.replace(Regex("[\\s\\u00a0]+"), "").uppercase(java.util.Locale.ROOT)

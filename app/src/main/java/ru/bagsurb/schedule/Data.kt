@@ -18,7 +18,7 @@ object Data {
         d.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguageTag("ru")))
     @JvmStatic fun prefs(c: Context): SharedPreferences = c.getSharedPreferences("schedule", 0)
     @JvmStatic fun rows(c: Context, d: LocalDate): JSONArray? = try {
-        JSONObject(prefs(c).getString("data", "{}")).optJSONArray(d.toString())
+        LessonChanges.normalizedRows(JSONObject(prefs(c).getString("data", "{}")).optJSONArray(d.toString()))
     } catch (e: Exception) { null }
 
     @JvmStatic fun teacherName(value: String?): String {
