@@ -75,11 +75,11 @@ internal object LessonChanges {
     data class Field(val label: String, val before: String, val after: String)
     data class Detail(val kind: String, val title: String, val fields: List<Field>, val oldSummary: String, val newSummary: String)
     private fun summary(row: JSONObject): String = listOf(
-        row.optString("title").ifBlank { "Дисциплина не указана" },
+        "Предмет: " + row.optString("title").ifBlank { "не указан" },
         "Преподаватель: " + row.optString("teacher").ifBlank { "не указан" },
         "Аудитория: " + row.optString("room").ifBlank { "не указана" },
-        row.optString("type")
-    ).filter { it.isNotBlank() }.joinToString(" · ")
+        "Тип занятия: " + row.optString("type").ifBlank { "не указан" }
+    ).joinToString("\n")
     private fun summary(rows: List<JSONObject>): String = rows.joinToString("\n\n") { summary(it) }
     fun heading(detail: Detail): String = if(detail.kind != "Изменено") detail.kind else
         "Изменено: " + detail.fields.joinToString(", ") { it.label.lowercase(Locale.ROOT) }

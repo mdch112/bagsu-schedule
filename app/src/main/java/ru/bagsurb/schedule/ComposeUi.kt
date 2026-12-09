@@ -1515,12 +1515,20 @@ private fun ChangesScreen(a: MainActivity) {
                                             fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(a.accent))
                                         if (detail.oldSummary.isNotBlank()) {
                                             Text("Было", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(a.muted))
-                                            Text(detail.oldSummary, fontSize = 14.sp, color = Color(a.muted))
+                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                detail.oldSummary.lines().forEach { line ->
+                                                    Text(line, fontSize = 14.sp, lineHeight = 19.sp, color = Color(a.muted))
+                                                }
+                                            }
                                         }
                                         if (detail.newSummary.isNotBlank()) {
                                             Text(if (detail.kind == "Добавлено") "Добавлено" else "Стало",
                                                 fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(a.accent))
-                                            Text(detail.newSummary, fontSize = 15.sp, color = Color(a.ink))
+                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                detail.newSummary.lines().forEach { line ->
+                                                    Text(line, fontSize = 14.sp, lineHeight = 19.sp, color = Color(a.ink))
+                                                }
+                                            }
                                         }
                                     }
                                 }

@@ -38,8 +38,8 @@ internal object ChangesPage {
                     for(group in batch.groups) {
                         val detail = group.detail
                         a.add(tile,a.txt(LessonChanges.pairLabel(group.pairs)+" · "+LessonChanges.heading(detail),14,a.accent))
-                        if(detail.oldSummary.isNotBlank()) a.add(tile,a.txt("Было: "+detail.oldSummary,14,a.muted))
-                        if(detail.newSummary.isNotBlank()) a.add(tile,a.txt((if(detail.kind=="Добавлено") "Добавлено: " else "Стало: ")+detail.newSummary,15,-1))
+                        if(detail.oldSummary.isNotBlank()) a.add(tile,a.txt("Было\n"+detail.oldSummary,14,a.muted))
+                        if(detail.newSummary.isNotBlank()) a.add(tile,a.txt((if(detail.kind=="Добавлено") "Добавлено\n" else "Стало\n")+detail.newSummary,14,-1))
                     }
                     if(batch.time.isNotBlank()) a.add(tile,a.txt("Проверено: "+batch.time,12,a.muted))
                 }
