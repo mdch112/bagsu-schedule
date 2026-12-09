@@ -1279,13 +1279,10 @@ private fun ChangesScreen(a: MainActivity) {
                 )
                 Spacer(Modifier.height(12.dp))
             } else {
-                for (i in history.length() - 1 downTo 0) {
-                    val o = history.optJSONObject(i) ?: continue
-                    val detail = LessonChanges.detail(o) ?: continue
+                for (day in LessonChanges.grouped(history)) {
                     val dateLabel = runCatching {
-                        Data.date(LocalDate.parse(o.optString("date")))
-                    }.getOrDefault(o.optString("date"))
-
+                        Data.date(LocalDate.parse(day.date))
+                    }.getOrDefault(day.date).replaceFirstChar { it.uppercase() }
                     Surface(
                         color = Color(a.card),
                         shape = RoundedCornerShape(20.dp),
@@ -1293,45 +1290,47 @@ private fun ChangesScreen(a: MainActivity) {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 26.dp),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                text = "$dateLabel · ${o.optInt("pair")} пара",
-                                fontSize = 17.sp,
-                                color = Color(a.accent)
-                            )
-                            Text(
-                                text = when(detail.kind) {
-                                    "Добавлено" -> "＋ Добавлено занятие"
-                                    "Отменено" -> "− Отменено занятие"
-                                    else -> "↔ " + if(detail.fields.size==1) detail.fields[0].label else "Изменено занятие"
-                                },
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(a.accent)
-                            )
-                            if(detail.title.isNotBlank()) Text(detail.title,fontSize=18.sp,fontWeight=FontWeight.Medium,color=Color(a.ink))
-                            for(field in detail.fields) {
-                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(field.label,fontSize=12.sp,color=Color(a.muted))
-                                    if(detail.kind != "Добавлено") Text(
-                                        "Было: " + field.before.ifBlank { "Не указано" },
-                                        fontSize=14.sp,color=Color(a.muted)
-                                    )
-                                    if(detail.kind != "Отменено") Text(
-                                        "Стало: " + field.after.ifBlank { "Не указано" },
-                                        fontSize=15.sp,color=Color(a.ink),fontWeight=FontWeight.Medium
-                                    )
+                            Text(dateLabel, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color(a.accent))
+                            day.batches.forEachIndexed { batchIndex, batch ->
+                                if (batchIndex > 0) androidx.compose.material3.HorizontalDivider(color = Color(a.muted).copy(alpha = .25f))
+                                batch.groups.forEachIndexed { groupIndex, group ->
+                                    if (groupIndex > 0) androidx.compose.material3.HorizontalDivider(color = Color(a.muted).copy(alpha = .18f))
+                                    val detail = group.detail
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            LessonChanges.pairLabel(group.pairs) + " · " +
+                                                when (detail.kind) {
+                                                    "Добавлено" -> "Добавлено"
+                                                    "Отменено" -> "Отменено"
+                                                    else -> if (detail.fields.size == 1) detail.fields[0].label else "Изменено"
+                                                },
+                                            fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(a.accent)
+                                        )
+                                        if (detail.title.isNotBlank()) Text(detail.title, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color(a.ink))
+                                        for (field in detail.fields) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                if (detail.fields.size > 1 || detail.kind != "Изменено") {
+                                                    Text(field.label, fontSize = 12.sp, color = Color(a.muted))
+                                                }
+                                                if (detail.kind != "Добавлено") Text(
+                                                    "Было: " + field.before.ifBlank { "Не указано" },
+                                                    fontSize = 14.sp, color = Color(a.muted)
+                                                )
+                                                if (detail.kind != "Отменено") Text(
+                                                    (if (detail.kind == "Добавлено") "" else "Стало: ") + field.after.ifBlank { "Не указано" },
+                                                    fontSize = 15.sp, color = Color(a.ink)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
+                                if (batch.time.isNotBlank()) Text(
+                                    "Проверено: " + batch.time, fontSize = 12.sp, color = Color(a.muted)
+                                )
                             }
-                            Text(
-                                text = o.optString("time"),
-                                fontSize = 12.sp,
-                                color = Color(a.muted)
-                            )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
