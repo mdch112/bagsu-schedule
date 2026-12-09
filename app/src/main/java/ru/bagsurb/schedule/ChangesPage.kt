@@ -17,7 +17,7 @@ internal object ChangesPage {
             clipToPadding = false
         }
         a.add(page, a.txt("Изменения", 30, -1))
-        a.add(page, a.txt(if (a.busy) "Проверяем расписание…" else prefs.getString("status", "Проверок пока нет"), 14, a.muted))
+        a.add(page, a.txt(if (a.busy) "Проверяем расписание…" else SyncStatus.display(a), 14, a.muted))
         if (!a.busy && prefs.getLong("lastCheck", 0) > 0 && !prefs.getString("status", "")!!.startsWith("Ошибка")) {
             val changes = prefs.getInt("lastChanges", 0)
             a.add(page, a.txt(if (changes == 0) "При последней проверке изменений не найдено" else "Последняя проверка: изменений $changes", 15, a.accent))

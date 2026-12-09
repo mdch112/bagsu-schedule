@@ -23,7 +23,7 @@ class Worker(context: Context, params: WorkerParameters) : androidx.work.Worker(
         Widget.refresh(applicationContext)
         Result.success()
     } catch (e: Exception) {
-        Data.prefs(applicationContext).edit().putString("status", "Ошибка обновления: " + e.message).apply()
+        SyncStatus.record(applicationContext, e)
         Result.failure()
     }
 

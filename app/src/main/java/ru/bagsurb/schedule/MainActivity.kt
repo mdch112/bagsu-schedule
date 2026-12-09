@@ -263,9 +263,7 @@ class MainActivity : MainActivityState() {
                 Sync.run(this)
                 Widget.refresh(this)
             } catch (error: Exception) {
-                Data.prefs(this).edit()
-                    .putString("status", "Ошибка обновления: " + error.message)
-                    .apply()
+                SyncStatus.record(this, error)
             }
             runOnUiThread {
                 busy = false

@@ -878,7 +878,7 @@ private fun SchedulePage(
 
     val prefs = Data.prefs(a)
     val dataSnapshot = prefs.getString("data", "{}")
-    val statusText = if (a.busy) "Обновление…" else prefs.getString("status", "Нет загруженного расписания").orEmpty()
+    val statusText = if (a.busy) "Обновление…" else SyncStatus.display(a)
     val rowsList = remember(days, dataSnapshot) { days.map { Data.rows(a, it) } }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1222,7 +1222,7 @@ private fun ChangesScreen(a: MainActivity) {
     val history = remember(historyStr) {
         runCatching { JSONArray(historyStr) }.getOrElse { JSONArray() }
     }
-    val status = p.getString("status", "Проверок пока нет").orEmpty()
+    val status = SyncStatus.display(a)
     val lastCheck = p.getLong("lastCheck", 0L)
     val lastChanges = p.getInt("lastChanges", 0)
     val scrollState = rememberScrollState()
