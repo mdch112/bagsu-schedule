@@ -350,7 +350,7 @@ internal object JuiceDesign {
                             }
                         }
                     }
-                    Text(if(a.busy)"Обновление…" else Data.prefs(a).getString("status","Нет загруженного расписания").orEmpty(),
+                    Text(if(a.busy)"Обновление…" else SyncStatus.display(a),
                         color=pal.muted,fontSize=12.sp,modifier=Modifier.padding(bottom=12.dp))
                 }
             }
