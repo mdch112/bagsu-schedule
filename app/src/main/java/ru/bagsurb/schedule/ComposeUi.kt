@@ -686,9 +686,6 @@ private fun ScheduleScreen(a: MainActivity) {
 
     var weekly by rememberSaveable { mutableStateOf(a.week) }
     var selected by remember { mutableStateOf(MainActivity.studyDay(a.day)) }
-    var clockTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while(true) { delay(15000); clockTick++ } }
-    val tick = clockTick
     val unread = Data.prefs(a).getInt("unread", 0)
     val updateAvail = AppUpdate.available(a)
 
@@ -922,6 +919,9 @@ private fun SchedulePage(
     val dataSnapshot = prefs.getString("data", "{}")
     val statusText = if (a.busy) "Обновление…" else SyncStatus.display(a)
     val rowsList = remember(days, dataSnapshot) { days.map { Data.rows(a, it) } }
+    var nowMinute by remember { mutableStateOf(java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Yekaterinburg")).toLocalDateTime()) }
+    LaunchedEffect(Unit) { while(true) { delay(15000); nowMinute = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Yekaterinburg")).toLocalDateTime() } }
+    val timingClock = nowMinute
 
     Box(modifier = Modifier.fillMaxSize()) {
         PullToRefreshBox(
@@ -1062,10 +1062,10 @@ private fun SchedulePage(
                         } else {
                             for (j in 0 until arr.length()) {
                                 val o = arr.optJSONObject(j) ?: continue
-                                val timing = UiPreferences.timing(d, o.optInt("pair"))
+                                val timing = UiPreferences.timing(d, o.optInt("pair"), timingClock)
                                 val past = a.getPreferences(0).getInt("pastLessons", 0)
                                 if (!weekly && timing.first && past == 2) continue
-                                LessonCard(a, o, d, !weekly && timing.first && past == 1)
+                                LessonCard(a, o, timing.second, !weekly && timing.first && past == 1)
                                 Spacer(Modifier.height((12*UiPreferences.density(a)).dp))
                             }
                         }
@@ -1091,7 +1091,7 @@ private fun SchedulePage(
 }
 
 @Composable
-private fun LessonCard(a: MainActivity, o: JSONObject, day: LocalDate, dimmed: Boolean = false) {
+private fun LessonCard(a: MainActivity, o: JSONObject, countdown: String?, dimmed: Boolean = false) {
     val p = a.getPreferences(0)
     val pair = o.optInt("pair")
     val radius = p.getInt("radius", 22)
@@ -1170,7 +1170,7 @@ private fun LessonCard(a: MainActivity, o: JSONObject, day: LocalDate, dimmed: B
                 fontWeight = fontWeightForSize(a, 19),
                 color = Color(a.ink)
             )
-            if(p.getBoolean("lessonCountdown",false)) UiPreferences.timing(day,pair).second?.let {
+            if(p.getBoolean("lessonCountdown",false)) countdown?.let {
                 Text(it, fontSize = (12*scale).sp, color = Color(a.muted))
             }
             if (teacher.isNotEmpty() && p.getBoolean("showTeacher",true)) {
@@ -1258,6 +1258,7 @@ private fun FrostedHeaderAndBottomFade(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChangesScreen(a: MainActivity) {
     @Suppress("UNUSED_VARIABLE")
@@ -1446,6 +1447,7 @@ private fun SettingsScreen(a: MainActivity) {
     var gearAnimMode by remember { mutableIntStateOf(0) }
     var colorPickerRequest by remember { mutableStateOf<ColorPickerRequest?>(null) }
     var showGradientDialog by remember { mutableStateOf(false) }
+    var fullPreview by remember { mutableStateOf(false) }
 
     fun refreshThemeAndUi() {
         a.loadTheme()
@@ -1456,6 +1458,21 @@ private fun SettingsScreen(a: MainActivity) {
     @Suppress("UNUSED_VARIABLE")
     val revRead = localRevision
     val dark = a.isDarkTheme(p)
+    if (fullPreview) {
+        Dialog(onDismissRequest = { fullPreview = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color(a.bg))) {
+                androidx.compose.ui.viewinterop.AndroidView(factory = { android.view.View(it) },
+                    update = { it.background = a.backdrop() }, modifier = Modifier.fillMaxSize())
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    TextButton(onClick = { fullPreview = false }) { Text("Закрыть", color = Color(UiPreferences.readable(a.accent,a.bg,4.5))) }
+                    SettingsPreviewBlock(a, p, Modifier.fillMaxWidth(), expanded = true)
+                    Spacer(Modifier.height(16.dp))
+                    Text("Демонстрационные занятия · текущие настройки", color = Color(UiPreferences.readable(a.muted,a.bg,4.5)))
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1529,6 +1546,10 @@ private fun SettingsScreen(a: MainActivity) {
             }
 
             // Live Preview block
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Предпросмотр", modifier = Modifier.weight(1f), color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
+                TextButton(onClick = { fullPreview = true }) { Text("На весь экран") }
+            }
             SettingsPreviewBlock(
                 a = a,
                 p = p,
@@ -1739,11 +1760,12 @@ private fun SettingsScreen(a: MainActivity) {
 private fun SettingsPreviewBlock(
     a: MainActivity,
     p: SharedPreferences,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    expanded: Boolean = false
 ) {
     val rev = LocalExternalRevision.current
     if (JuiceDesign.mode(a, rev) != 6) {
-        JuiceDesign.Preview(a, rev, modifier)
+        JuiceDesign.Preview(a, rev, modifier, expanded)
         return
     }
     val radius = p.getInt("radius", 22)
@@ -1778,6 +1800,9 @@ private fun SettingsPreviewBlock(
     }
 
     Column(modifier = modifier) {
+        Text("БАГСУ · ОГБ-21-3", fontSize = 11.sp, color = Color(UiPreferences.readable(a.muted,a.bg,4.5)))
+        Text(Data.date(Data.today()), fontSize = if(expanded) 22.sp else 15.sp,
+            fontWeight = FontWeight.SemiBold, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
         Text(
             text = "Предпросмотр · ${a.currentThemeSummary()}",
             fontSize = 12.sp,
@@ -1910,7 +1935,7 @@ private fun ThemeControlsSection(
         text = "Тема",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
+        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
     )
     MaterialSegmentedChoices(
         options = listOf("Система", "Белая", "Чёрная"),
@@ -1925,12 +1950,12 @@ private fun ThemeControlsSection(
         text = "Из системы и обоев",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
+        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
     )
     Text(
         text = "Подбирается автоматически под ваши обои и палитру Android.",
         fontSize = 13.sp,
-        color = Color(a.muted)
+        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
     )
     val dyn = a.dynamicPalettes(dark)
     val dynScroll = rememberScrollState()
@@ -1956,7 +1981,7 @@ private fun ThemeControlsSection(
         text = "Готовые темы",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
+        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
     )
     CheckActionPill(
         a = a,
@@ -1969,7 +1994,7 @@ private fun ThemeControlsSection(
     Text(
         text = "Цвет меняется и для белой, и для чёрной темы.",
         fontSize = 13.sp,
-        color = Color(a.muted)
+        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
     )
     val presetScroll = rememberScrollState()
     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(presetScroll)) {
@@ -1995,12 +2020,12 @@ private fun ThemeControlsSection(
         text = "Свои цвета",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
+        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
     )
     Text(
         text = "Нажмите на элемент, чтобы выбрать точный цвет вручную.",
         fontSize = 13.sp,
-        color = Color(a.muted)
+        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -2088,7 +2113,7 @@ private fun BackgroundControlsSection(
         text = "Стиль фона",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
+        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
     )
     MaterialSegmentedChoices(
         options = listOf("В тон", "Градиент", "Мягкий", "Чистый"),
@@ -2155,7 +2180,7 @@ private fun BackgroundControlsSection(
                 Text(
                     text = "Цвета градиента",
                     fontSize = 16.sp,
-                    color = Color(a.ink),
+                    color = Color(UiPreferences.readable(a.ink,a.bg,4.5)),
                     modifier = Modifier.weight(1f)
                 )
                 Row(
@@ -2294,7 +2319,7 @@ private fun BackgroundControlsSection(
                         Text(
                             text = "Сброс",
                             fontSize = 13.sp,
-                            color = Color(a.muted),
+                            color = Color(UiPreferences.readable(a.muted,a.bg,4.5)),
                             maxLines = 1
                         )
                     }
@@ -2307,7 +2332,7 @@ private fun BackgroundControlsSection(
         text = "Яркость и контраст",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
+        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
     )
     SliderCardRow(
         a = a,
@@ -2341,9 +2366,9 @@ private fun LessonControlsSection(
     val hlPractice = p.getBoolean("highlightPractice", true)
     val hlCredit = p.getBoolean("highlightCredit", true)
 
-    Text("Расписание и отклик", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(a.ink))
+    Text("Расписание и отклик", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
     @Composable fun Choice(label: String, key: String, items: List<String>, default: Int = 0) {
-        Text(label, color = Color(a.ink), fontSize = 14.sp)
+        Text(label, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp)
         MaterialSegmentedChoices(options = items, selectedIndex = p.getInt(key, default).coerceIn(items.indices),
             onSelect = { p.edit().putInt(key, it).apply(); onChanged() })
     }
@@ -2353,7 +2378,7 @@ private fun LessonControlsSection(
             p.edit().putBoolean(key, !enabled).apply(); onChanged()
         }
     }
-    Text("Стартовый экран", color = Color(a.ink), fontSize = 14.sp)
+    Text("Стартовый экран", color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp)
     MaterialSegmentedChoices(options = listOf("День", "Неделя"), selectedIndex = if(p.getBoolean("startWeek",false)) 1 else 0,
         onSelect = { p.edit().putBoolean("startWeek", it == 1).apply(); onChanged() })
     Choice("Плотность карточек", "cardDensity", listOf("Компактно", "Обычно", "Крупно"), 1)
@@ -2371,12 +2396,12 @@ private fun LessonControlsSection(
         text = "Выделение пар",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
+        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
     )
     Text(
         text = "Раздельные цвета и настройки для практик и зачётов.",
         fontSize = 13.sp,
-        color = Color(a.muted)
+        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
     )
 
     Row(
@@ -2491,7 +2516,7 @@ private fun LessonControlsSection(
         text = "Начертание текста",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
+        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
     )
     val clear = p.getBoolean("fontClear", false)
     Row(
@@ -2545,7 +2570,7 @@ private fun SettingsLayoutAndAppSection(
         text = "Вид настроек",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
+        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
     )
     MaterialSegmentedChoices(
         options = listOf("Один экран", "2 вкладки"),
@@ -2557,13 +2582,13 @@ private fun SettingsLayoutAndAppSection(
         text = "Приложение",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(a.ink)
+        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
     )
     ActionPillButton(label = AppUpdate.label(a)) { AppUpdate.action(a) }
     Text(
         text = AppUpdate.info(a),
         fontSize = 13.sp,
-        color = Color(a.muted)
+        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
     )
 }
 

@@ -28,8 +28,7 @@ internal object UiPreferences {
         }
         return target
     }
-    fun timing(day: LocalDate,pair: Int): Pair<Boolean,String?> {
-        val now=ZonedDateTime.now(zone)
+    fun timing(day: LocalDate,pair: Int,now: java.time.LocalDateTime = ZonedDateTime.now(zone).toLocalDateTime()): Pair<Boolean,String?> {
         if(day.isBefore(now.toLocalDate())) return true to null
         if(day!=now.toLocalDate()) return false to null
         val parts=Data.TIMES.getOrNull(pair-1)?.split("–") ?: return false to null

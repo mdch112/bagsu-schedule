@@ -444,7 +444,7 @@ internal object JuiceDesign {
             val countdown=if(prefs.getBoolean("lessonCountdown",false) && isToday && validTime)
                 when { active -> "До конца: ${end!!-minute} мин"; minute<start!! -> "До начала: ${start-minute} мин"; else -> "" } else ""
             Box(Modifier.fillMaxWidth().graphicsLayer { alpha=if(!weekly && completed && past==1) .55f else 1f }) {
-                Tile(a,mode,pal,shown,hero=hero,state=listOf(state,countdown).filter{it.isNotBlank()}.joinToString(" · "),progress=progress) { detail(lesson) }
+                Tile(a,mode,pal,shown,hero=hero,state=state,progress=progress,countdown=countdown) { detail(lesson) }
             }
         }
     }
@@ -458,7 +458,7 @@ internal object JuiceDesign {
         val color=if(custom!=0)Color(custom) else if(practice)pal.practice else if(credit)pal.credit else pal.accent
         return Highlight(color,practice||credit,p.getInt("highlightStyle",0),p.getInt("highlightStrength",55).coerceIn(0,100))
     }
-    @Composable private fun Tile(a:MainActivity,mode:Int,pal:Palette,l:Lesson,hero:Boolean,state:String,progress:Float?,click:()->Unit) {
+    @Composable private fun Tile(a:MainActivity,mode:Int,pal:Palette,l:Lesson,hero:Boolean,state:String,progress:Float?,countdown:String="",click:()->Unit) {
         val h=highlight(a,pal,l)
         val scale=UiPreferences.density(a)
         val shortType=if(a.getPreferences(0).getBoolean("showLessonType",true))l.shortType else ""
@@ -496,6 +496,7 @@ internal object JuiceDesign {
                         if(state.isNotBlank()) StateLabel(a,state,head,false)
                         Text(l.title,fontSize=((if(state.startsWith("Сейчас"))24 else 19)*scale).sp,fontWeight=bold,color=fg)
                         if(l.meta.isNotBlank())Text(l.meta,fontSize=(13*scale).sp,color=muted)
+                        if(countdown.isNotBlank())Text(countdown,fontSize=(12*scale).sp,color=muted)
                         if(progress!=null)Progress(progress,h.color,pal.line)
                     }
                 }
@@ -519,7 +520,8 @@ internal object JuiceDesign {
                     Text(l.title,fontSize=(16*scale).sp,fontWeight=bold,color=fg)
                     if(l.meta.isNotBlank())Text(l.meta,fontSize=(12*scale).sp,color=muted)
                     if(state.isNotBlank())StateLabel(a,state,head,false)
-                    if(progress!=null)Progress(progress,h.color,pal.line)
+                    if(countdown.isNotBlank())Text(countdown,fontSize=(12*scale).sp,color=muted)
+                        if(progress!=null)Progress(progress,h.color,pal.line)
                 }
                 // Time is shown above the lesson title.
             }
@@ -540,7 +542,8 @@ internal object JuiceDesign {
                 Text(l.title,fontSize=((if(hero)26 else 19)*scale).sp,fontWeight=bold,color=fg)
                 if(l.room.isNotBlank())Text("Ауд. ${l.room}",fontSize=(13*scale).sp,fontWeight=FontWeight.Medium,color=muted)
                 if(l.teacher.isNotBlank())Text(l.teacher,fontSize=(13*scale).sp,color=muted)
-                if(progress!=null)Progress(progress,fg,fg.copy(alpha=.15f))
+                if(countdown.isNotBlank())Text(countdown,fontSize=(12*scale).sp,color=muted)
+                        if(progress!=null)Progress(progress,fg,fg.copy(alpha=.15f))
             }
         }
     }
@@ -565,7 +568,7 @@ internal object JuiceDesign {
             .padding(horizontal=9.dp,vertical=5.dp) else Modifier),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
             if(state=="Сейчас"&&mode!=0) {
-                val pulse=if(mode==2) {
+                val pulse=if(mode==2 && UiPreferences.motion(a)>0) {
                     val animation=rememberInfiniteTransition(label="live")
                     val value by animation.animateFloat(initialValue=.3f,targetValue=1f,
                         animationSpec=infiniteRepeatable(tween(1000),RepeatMode.Reverse),label="liveGlow")
@@ -588,17 +591,22 @@ internal object JuiceDesign {
         }
     }
 
-    @Composable fun Preview(a:MainActivity,revision:Int,modifier:Modifier=Modifier) {
+    @Composable fun Preview(a:MainActivity,revision:Int,modifier:Modifier=Modifier,expanded:Boolean=false) {
         val mode=mode(a,revision);val pal=palette(a,mode)
         val samples=listOf(
             Lesson(2,"История управления","Лекция","","401Ц","10:10–11:40"),
             Lesson(3,"Самоменеджмент","Практическое занятие","","","12:30–14:00"),
             Lesson(4,"Философия","Зачёт","","","14:10–15:40")
         )
-        Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(if(pal.ref)pal.bg else Color.Transparent).padding(8.dp),
-            verticalArrangement=Arrangement.spacedBy(5.dp)) {
-            Text("Предпросмотр · Juice ${if(mode<3)1 else 2} · ${names[mode]}",fontSize=12.sp,color=pal.ink)
+        Box(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
+            if(!pal.ref) androidx.compose.ui.viewinterop.AndroidView(factory={android.view.View(it)},
+                update={it.background=a.backdrop()},modifier=Modifier.matchParentSize())
+        Column(Modifier.fillMaxWidth()
+            .background(if(pal.ref)pal.bg else Color.Transparent).padding(if(expanded)16.dp else 8.dp),
+            verticalArrangement=Arrangement.spacedBy(if(expanded)12.dp else 5.dp)) {
+            Text("БАГСУ / ОГБ-21-3",fontSize=11.sp,color=visible(pal.muted,pal.bg))
+            Text(cap(Data.date(Data.today())),fontSize=if(expanded)24.sp else 16.sp,fontWeight=FontWeight.Bold,color=visible(pal.ink,pal.bg))
+            Text("Juice ${if(mode<3)1 else 2} · ${names[mode]}",fontSize=11.sp,color=visible(pal.muted,pal.bg))
             samples.forEach { l ->
                 val h=highlight(a,pal,l)
                 val base=if(editorial(mode))pal.bg else pal.surface
@@ -607,15 +615,19 @@ internal object JuiceDesign {
                 val border=if(h.marked&&h.style!=2)BorderStroke((if(h.strength>78)3 else if(h.strength<25)1 else 2).dp,h.color)
                     else if(glass(mode))BorderStroke(1.dp,pal.line)else null
                 Surface(shape=shape,color=if(editorial(mode)&&(!h.marked||h.style==1))Color.Transparent else if(glass(mode))bg.copy(alpha=.8f)else bg,border=border,modifier=Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(horizontal=10.dp,vertical=7.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                    Row(Modifier.padding(horizontal=if(expanded)16.dp else 10.dp,vertical=if(expanded)14.dp else 7.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
                         Text(l.start,fontSize=11.sp,color=visible(h.color,bg),fontWeight=FontWeight.Bold)
                         Column(Modifier.weight(1f)) {
                             Text(l.title,fontSize=13.sp,color=visible(pal.ink,bg),maxLines=1,overflow=TextOverflow.Ellipsis)
-                            Text(l.shortType,fontSize=10.sp,color=visible(pal.muted,bg))
+                            if(a.getPreferences(0).getBoolean("showLessonType",true))Text(l.shortType,fontSize=10.sp,color=visible(pal.muted,bg))
+                            if(expanded && l.room.isNotBlank())Text("Ауд. ${l.room}",fontSize=12.sp,color=visible(pal.muted,bg))
                         }
                     }
                 }
             }
+            StateLabel(a,"Сейчас",visible(pal.ink,pal.bg),true)
+            if(expanded)Progress(.48f,pal.accent,pal.line)
+        }
         }
     }
 }

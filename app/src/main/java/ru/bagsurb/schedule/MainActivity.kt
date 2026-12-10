@@ -248,6 +248,7 @@ class MainActivity : MainActivityState() {
 
     override fun onResume() {
         super.onResume()
+        Worker.flushPendingNotifications(this)
         val oldBg = bg
         val oldBg2 = bg2
         val oldCard = card
