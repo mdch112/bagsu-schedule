@@ -64,34 +64,22 @@ internal object ThemeLoader {
         p.edit().putInt("source_background", a.bg).putInt("source_background2", a.bg2)
             .putInt("source_surface", a.card).putInt("source_accent", a.accent)
             .putInt("source_secondaryAccent", a.secondaryAccent).apply()
-        val customGrad = if (bgStyle == MainActivity.BG_GRADIENT) a.loadGradientStops(p) else null
-        a.bgGradientColors = if (customGrad != null && customGrad.size >= 2) customGrad else intArrayOf(a.bg, a.bg2)
-        val brightness = p.getInt("bgBrightness", 50).coerceIn(0, 100)
-        if (brightness != 50) {
-            for (i in a.bgGradientColors.indices) a.bgGradientColors[i] = a.applyBrightnessToColor(a.bgGradientColors[i], brightness)
-        }
-        val contrast = p.getInt("themeContrast", 50).coerceIn(0, 100)
-        val ct = (contrast - 50) / 50f
-        if (ct > .01f) {
-            if (bgStyle != MainActivity.BG_PURE) {
-                val pushBg = if (dark) Color.BLACK else Color.WHITE
-                for (i in a.bgGradientColors.indices) a.bgGradientColors[i] = a.tone(a.bgGradientColors[i], pushBg, ct * .28f)
-            }
-            a.card = a.tone(a.card, if (dark) Color.WHITE else a.accent, ct * if (dark) .08f else .06f)
-            a.accent = a.adaptAccent(a.accent, dark)
-        } else if (ct < -.01f) {
-            val soft = -ct
-            a.card = a.tone(a.card, a.bgGradientColors[0], soft * .34f)
-            a.accent = a.tone(a.accent, a.card, soft * .18f)
-            a.secondaryAccent = a.tone(a.secondaryAccent, a.card, soft * .18f)
-        }
-        a.bg = a.bgGradientColors[0]
-        a.bg2 = a.bgGradientColors[a.bgGradientColors.size - 1]
+        val colors = scheduleBackgroundColors(a)
+        a.bgGradientColors = colors
+        a.bg = colors.first()
+        a.bg2 = colors.last()
         val cardDark = a.contrast(a.card) == -1
         a.ink = a.tone(if (cardDark) 0xfffafafa.toInt() else 0xff151515.toInt(), a.accent, .08f)
         a.ink = UiPreferences.readable(a.ink, a.card, 4.5)
         a.muted = UiPreferences.readable(if (cardDark) 0xffc7c9d4.toInt() else 0xff555555.toInt(), a.card, 4.5)
         a.persistResolvedColors(p)
+        applySystemBars(a)
+        a.window.decorView.background = a.backdrop()
+        a.backdropView?.background = a.backdrop()
+    }
+
+    fun applySystemBars(a: MainActivity) {
+        val dark = a.isDarkTheme(a.getPreferences(0))
         val w = a.window
         w.statusBarColor = Color.TRANSPARENT
         w.navigationBarColor = Color.TRANSPARENT
@@ -100,8 +88,9 @@ internal object ThemeLoader {
             w.isStatusBarContrastEnforced = false
         }
         if (Build.VERSION.SDK_INT >= 28) w.navigationBarDividerColor = Color.TRANSPARENT
-        val lightTop = a.contrast(a.bg) != -1
-        val lightBottom = a.contrast(a.bg2) != -1
+        val settingsLight = a.editing && !dark
+        val lightTop = settingsLight || (!a.editing && a.contrast(a.bg) != -1)
+        val lightBottom = settingsLight || (!a.editing && a.contrast(a.bg2) != -1)
         if (Build.VERSION.SDK_INT >= 30) {
             val controller = w.insetsController
             if (controller != null) {
@@ -116,7 +105,5 @@ internal object ThemeLoader {
             if (lightBottom) flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             w.decorView.systemUiVisibility = flags
         }
-        w.decorView.background = a.backdrop()
-        a.backdropView?.background = a.backdrop()
     }
 }

@@ -29,30 +29,41 @@ internal class SettingsPreviewState {
 }
 internal val LocalSettingsPreview = staticCompositionLocalOf<SettingsPreviewState?> { null }
 
-internal fun previewGradientColors(a: MainActivity,draft:Pair<String,Int>? = null): IntArray {
-    val key=draft?.first
-    if(key !in listOf("bgBrightness","themeContrast","background") && key?.startsWith("gradientStop:")!=true)
-        return a.bgGradientColors.clone()
-    val p=a.getPreferences(0)
-    val style=a.getBgStyle(p)
-    val source=if(style==MainActivity.BG_GRADIENT) a.loadGradientStops(p) else null
-    val colors=(source?.takeIf{it.size>=2} ?: intArrayOf(p.getInt("source_background",a.bg),p.getInt("source_background2",a.bg2))).clone()
-    if(draft!=null) {
-        if(key=="background" && style!=MainActivity.BG_GRADIENT) colors.fill(draft.second)
-        if(key=="background" && style==MainActivity.BG_GRADIENT && source==null) colors[0]=draft.second
-        if(key?.startsWith("gradientStop:")==true) key.substringAfter(':').toIntOrNull()?.let { index ->
-            if(index in colors.indices) colors[index]=draft.second
-        }
+internal fun scheduleBackgroundColors(
+    a: MainActivity, draft: Pair<String, Int>? = null, applySaturation: Boolean = true
+): IntArray {
+    val p = a.getPreferences(0)
+    val style = a.getBgStyle(p)
+    val dark = a.isDarkTheme(p)
+    val neutral = if (dark) 0xff101113.toInt() else 0xfffafafb.toInt()
+    val key = draft?.first
+    val isCustom = key == "background" || a.getPaletteMode(p) == MainActivity.PALETTE_CUSTOM
+    val first = if (key == "background") draft.second else p.getInt("source_background", a.bg)
+    val second = p.getInt("source_background2", a.bg2)
+    val customStops = if (style == MainActivity.BG_GRADIENT) a.loadGradientStops(p) else null
+    val colors = when {
+        style == MainActivity.BG_PURE -> IntArray(2) { if (isCustom) first else neutral }
+        customStops != null -> customStops.clone().also { if (key == "background") it[0] = first }
+        style == MainActivity.BG_GRADIENT && isCustom ->
+            intArrayOf(first, if (second != first) second else a.tone(first, a.secondaryAccent, .22f))
+        isCustom && style == MainActivity.BG_SOFT ->
+            intArrayOf(a.tone(neutral, first, .32f), a.tone(neutral, first, .12f))
+        isCustom -> intArrayOf(first, first)
+        else -> intArrayOf(first, second)
     }
-    val brightness=if(draft?.first=="bgBrightness")draft.second else p.getInt("bgBrightness",50)
-    val contrast=if(draft?.first=="themeContrast")draft.second else p.getInt("themeContrast",50)
-    val ct=(contrast-50)/50f
-    for(i in colors.indices) {
-        colors[i]=a.applyBrightnessToColor(colors[i],brightness)
-        if(ct>.01f&&style!=MainActivity.BG_PURE) colors[i]=a.tone(colors[i],if(a.isDarkTheme(p))android.graphics.Color.BLACK else android.graphics.Color.WHITE,ct*.28f)
+    if (draft != null && key?.startsWith("gradientStop:") == true) {
+        key.substringAfter(':').toIntOrNull()?.takeIf { it in colors.indices }?.let { colors[it] = draft.second }
     }
-    return colors
+    if (!applySaturation || style == MainActivity.BG_PURE) return colors
+    val rawAmount = if (key == "backgroundSaturation") draft.second
+        else p.getInt("backgroundSaturation", 100)
+    val amount = rawAmount.coerceIn(0, 100) / 100f
+    return IntArray(colors.size) { a.tone(neutral, colors[it], amount) }
 }
+
+internal fun previewGradientColors(a: MainActivity, draft: Pair<String, Int>? = null): IntArray =
+    if (draft == null) a.bgGradientColors.clone() else scheduleBackgroundColors(a, draft)
+
 internal fun Modifier.scheduleGradient(a:MainActivity, colors:IntArray=previewGradientColors(a), angle:Int=a.getGradientDegrees(a.getPreferences(0))):Modifier {
     val palette=colors.map{Color(it)}
     val radians=Math.toRadians(angle.toDouble())

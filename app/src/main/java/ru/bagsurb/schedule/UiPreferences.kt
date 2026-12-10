@@ -2,11 +2,25 @@ package ru.bagsurb.schedule
 
 import android.content.Context
 import android.graphics.Color
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.graphics.ColorUtils
-import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+
+@Composable
+internal fun rememberPressFeedback(activity: MainActivity? = null): () -> Unit {
+    val context = LocalContext.current
+    val owner = activity ?: context as? MainActivity
+    val feedback = LocalHapticFeedback.current
+    return {
+        if (owner?.getPreferences(0)?.getBoolean("haptics", false) == true) {
+            feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+}
 
 internal object UiPreferences {
     private val zone = ZoneId.of("Asia/Yekaterinburg")
@@ -17,6 +31,17 @@ internal object UiPreferences {
         val hour=ZonedDateTime.now(zone).hour
         return prefs.getBoolean("quietHours",false) && (hour>=22 || hour<7)
     }
+    const val DEFAULT_LIVE_COLOR = 0xff65d88d.toInt()
+
+    fun liveColor(a: MainActivity): Int =
+        a.getPreferences(0).getInt("liveIndicatorColor", DEFAULT_LIVE_COLOR)
+
+    fun cardOpacity(a: MainActivity, draft: Pair<String, Int>? = null): Float {
+        val transparency = if (draft?.first == "cardTransparency") draft.second
+            else a.getPreferences(0).getInt("cardTransparency", 15)
+        return 1f - .75f * (transparency.coerceIn(0, 100) / 100f)
+    }
+
     fun readable(fg: Int,bg: Int,ratio: Double): Int {
         val background=bg or 0xff000000.toInt()
         val original=fg or 0xff000000.toInt()
@@ -28,16 +53,5 @@ internal object UiPreferences {
         }
         return target
     }
-    fun timing(day: LocalDate,pair: Int,now: java.time.LocalDateTime = ZonedDateTime.now(zone).toLocalDateTime()): Pair<Boolean,String?> {
-        if(day.isBefore(now.toLocalDate())) return true to null
-        if(day!=now.toLocalDate()) return false to null
-        val parts=Data.TIMES.getOrNull(pair-1)?.split("–") ?: return false to null
-        if(parts.size!=2)return false to null
-        val start=runCatching{LocalTime.parse(parts[0])}.getOrNull() ?: return false to null
-        val end=runCatching{LocalTime.parse(parts[1])}.getOrNull() ?: return false to null
-        val minute=now.hour*60+now.minute
-        val s=start.hour*60+start.minute
-        val e=end.hour*60+end.minute
-        return when { minute>=e -> true to null; minute>=s -> false to "До конца: ${e-minute} мин"; else -> false to "До начала: ${s-minute} мин" }
-    }
+
 }

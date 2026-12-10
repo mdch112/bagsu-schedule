@@ -1,7 +1,25 @@
 package ru.bagsurb.schedule
 
-import androidx.compose.material3.Card
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.widthIn
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.text.style.TextDecoration
@@ -10,29 +28,20 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.ButtonDefaults
 
 import android.content.SharedPreferences
-import android.graphics.Paint
 import android.view.View
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -44,6 +53,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,8 +69,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,7 +88,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
@@ -87,7 +96,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -96,7 +104,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,7 +113,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -120,15 +126,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -148,9 +150,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
-import org.json.JSONObject
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -169,13 +169,14 @@ private fun MaterialSegmentedChoices(
     modifier: Modifier = Modifier,
     onSelect: (Int) -> Unit
 ) {
+    val press = rememberPressFeedback()
     SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
         options.forEachIndexed { index, label ->
             SegmentedButton(
                 selected = selectedIndex == index,
-                onClick = { onSelect(index) },
+                onClick = { if (index != selectedIndex) { press(); onSelect(index) } },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                label = { Text(label, maxLines = 1) }
+                label = { Text(label, fontSize = 12.sp, maxLines = 2, textAlign = TextAlign.Center) }
             )
         }
     }
@@ -274,9 +275,7 @@ internal object ComposeUi {
             }, label = "rootNavigation") { target ->
             holder.SaveableStateProvider(target.name) {
                 when(target) {
-                    Screen.Schedule -> {
-                        if (JuiceDesign.mode(a, revision) == 6) ScheduleScreen(a) else JuiceDesign.Schedule(a, revision)
-                    }
+                    Screen.Schedule -> JuiceDesign.Schedule(a, revision)
                     Screen.Changes -> ChangesScreen(a)
                     Screen.Settings -> SettingsScreen(a)
                 }
@@ -287,7 +286,7 @@ internal object ComposeUi {
     @JvmStatic
     fun schedule(a: MainActivity): View = host(a, "compose_schedule") {
         val revision = LocalExternalRevision.current
-        if (JuiceDesign.mode(a, revision) == 6) ScheduleScreen(a) else JuiceDesign.Schedule(a, revision)
+        JuiceDesign.Schedule(a, revision)
     }
 
     @JvmStatic
@@ -317,11 +316,7 @@ internal object ComposeUi {
         }
 }
 
-private fun txtColor(a: MainActivity, color: Int): Color = when (color) {
-    -1 -> Color(a.ink)
-    0xffaeb4c3.toInt(), 0xffc7c9d4.toInt() -> Color(a.muted)
-    else -> Color(color)
-}
+
 
 private fun cardBorder(a: MainActivity): BorderStroke? =
     if (a.getPreferences(0).getInt("themeContrast", 50) >= 65) {
@@ -347,7 +342,10 @@ private fun Modifier.javaRippleClick(
     contentDesc: String? = null,
     onClick: () -> Unit
 ): Modifier {
-    val rippleColor = if (!circle && selected) {
+    val press = rememberPressFeedback(a)
+    val rippleColor = if (a.editing) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = .14f)
+    } else if (!circle && selected) {
         if (a.contrast(a.accent) == -1) Color(0x22ffffff) else Color(0x14000000)
     } else {
         Color((a.accent and 0x00ffffff) or (if (a.contrast(a.bg) == -1) 0x24000000 else 0x16000000))
@@ -364,7 +362,7 @@ private fun Modifier.javaRippleClick(
             enabled = enabled,
             interactionSource = remember { MutableInteractionSource() },
             indication = ripple(bounded = !circle, color = rippleColor),
-            onClick = onClick
+            onClick = { press(); onClick() }
         )
 }
 
@@ -458,91 +456,7 @@ private fun FancyScrollbar(
     }
 }
 
-@Composable
-private fun HeaderGlyphHistory(
-    accent: Int,
-    badgeTextColor: Int,
-    unread: Int,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val s = 24.dp.toPx() / 24f
-        val ox = (w - 24.dp.toPx()) / 2f
-        val oy = (h - 24.dp.toPx()) / 2f
-        translate(ox, oy) {
-            scale(s, s, pivot = Offset.Zero) {
-                val path = Path().apply {
-                    moveTo(13f, 3f)
-                    cubicTo(8.03f, 3f, 4f, 7.03f, 4f, 12f)
-                    lineTo(1f, 12f)
-                    lineTo(4.89f, 15.89f)
-                    lineTo(5f, 16f)
-                    lineTo(9f, 12f)
-                    lineTo(6f, 12f)
-                    cubicTo(6f, 8.13f, 9.13f, 5f, 13f, 5f)
-                    cubicTo(16.87f, 5f, 20f, 8.13f, 20f, 12f)
-                    cubicTo(20f, 15.87f, 16.87f, 19f, 13f, 19f)
-                    cubicTo(11.07f, 19f, 9.32f, 18.21f, 8.06f, 16.94f)
-                    lineTo(6.64f, 18.36f)
-                    cubicTo(8.27f, 20f, 10.51f, 21f, 13f, 21f)
-                    cubicTo(17.97f, 21f, 22f, 16.97f, 22f, 12f)
-                    cubicTo(22f, 7.03f, 17.97f, 3f, 13f, 3f)
-                    close()
-                    moveTo(12f, 7f)
-                    lineTo(12f, 13f)
-                    lineTo(17f, 16f)
-                    lineTo(18f, 14.5f)
-                    lineTo(14f, 12f)
-                    lineTo(14f, 7f)
-                    close()
-                }
-                drawPath(path, Color(accent))
-                if (unread > 0) {
-                    drawCircle(Color(accent), radius = 6f, center = Offset(21f, 3f))
-                    val text = if (unread > 9) "9+" else unread.toString()
-                    drawIntoCanvas { canvas ->
-                        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = badgeTextColor
-                            textSize = 8f
-                            textAlign = Paint.Align.CENTER
-                        }
-                        canvas.nativeCanvas.drawText(text, 21f, 6f, tp)
-                    }
-                }
-            }
-        }
-    }
-}
 
-@Composable
-private fun HeaderGlyphRefresh(accent: Int, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val s = 24.dp.toPx() / 24f
-        translate(size.width / 2f, size.height / 2f) {
-            scale(s, s, pivot = Offset.Zero) {
-                val arrows = Path().apply {
-                    moveTo(-8f, -3f)
-                    cubicTo(-6f, -9f, 2f, -11f, 8f, -4f)
-                    moveTo(8f, -10f)
-                    lineTo(8f, -4f)
-                    lineTo(2f, -4f)
-                    moveTo(8f, 3f)
-                    cubicTo(6f, 9f, -2f, 11f, -8f, 4f)
-                    moveTo(-8f, 10f)
-                    lineTo(-8f, 4f)
-                    lineTo(-2f, 4f)
-                }
-                drawPath(
-                    arrows,
-                    Color(accent),
-                    style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun HeaderGlyphGear(
@@ -589,25 +503,7 @@ private fun HeaderGlyphGear(
     }
 }
 
-@Composable
-private fun ChevronGlyph(right: Boolean, color: Int, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val dx = 3.dp.toPx() * if (right) 1f else -1f
-        val dy = 5.dp.toPx()
-        val path = Path().apply {
-            moveTo(cx - dx, cy - dy)
-            lineTo(cx + dx, cy)
-            lineTo(cx - dx, cy + dy)
-        }
-        drawPath(
-            path,
-            Color(color),
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-    }
-}
+
 
 @Composable
 private fun BackChevronGlyph(color: Int, modifier: Modifier = Modifier) {
@@ -627,576 +523,15 @@ private fun BackChevronGlyph(color: Int, modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-private fun SyncSpinnerArc(accent: Int, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "syncSpin")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "syncAngle"
-    )
-    Canvas(modifier = modifier) {
-        val strokePx = 2.dp.toPx()
-        val pad = strokePx / 2f + 1.dp.toPx()
-        val arcW = size.width - pad * 2f
-        val arcH = size.height - pad * 2f
-        if (arcW <= 0f || arcH <= 0f) return@Canvas
-        drawOval(
-            color = Color((accent and 0x00ffffff) or 0x33000000),
-            topLeft = Offset(pad, pad),
-            size = Size(arcW, arcH),
-            style = Stroke(width = strokePx)
-        )
-        drawArc(
-            color = Color(accent),
-            startAngle = angle - 90f,
-            sweepAngle = 240f,
-            useCenter = false,
-            topLeft = Offset(pad, pad),
-            size = Size(arcW, arcH),
-            style = Stroke(width = strokePx, cap = StrokeCap.Round)
-        )
-    }
-}
 
-private fun dateAt(base: LocalDate, offset: Int, weekly: Boolean): LocalDate {
-    if (weekly) return MainActivity.studyDay(base.plusWeeks(offset.toLong()))
-    val monday = base.minusDays((base.dayOfWeek.value - 1).toLong())
-    val n = base.dayOfWeek.value - 1 + offset
-    return monday.plusWeeks(Math.floorDiv(n, 6).toLong()).plusDays(Math.floorMod(n, 6).toLong())
-}
 
-@Composable
-private fun ModeSwitch(
-    a: MainActivity,
-    weekly: Boolean,
-    onSelect: (Boolean) -> Unit
-) {
-    MaterialSegmentedChoices(
-        options = listOf("Сегодня", "Неделя"),
-        selectedIndex = if (weekly) 1 else 0,
-        onSelect = { onSelect(it == 1) }
-    )
-}
 
-@Composable
-private fun ScheduleScreen(a: MainActivity) {
-    @Suppress("UNUSED_VARIABLE")
-    val extRev = LocalExternalRevision.current
-    val density = LocalDensity.current
-    val insetLeft = with(density) { a.insetLeft.toDp() }
-    val insetTop = with(density) { a.insetTop.toDp() }
-    val insetRight = with(density) { a.insetRight.toDp() }
-    val insetBottom = with(density) { a.insetBottom.toDp() }
-
-    var weekly by rememberSaveable { mutableStateOf(a.week) }
-    var selected by remember { mutableStateOf(MainActivity.studyDay(a.day)) }
-    val unread = Data.prefs(a).getInt("unread", 0)
-    val updateAvail = AppUpdate.available(a)
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Transparent)
-    ) {
-        // scheduleTopBox
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = 20.dp + insetLeft,
-                    top = insetTop + 10.dp,
-                    end = 20.dp + insetRight,
-                    bottom = 4.dp
-                )
-        ) {
-            // groupRow
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 32.dp)
-            ) {
-                Text(
-                    text = "ОГБ-21-3",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(a.accent),
-                    modifier = Modifier.align(Alignment.Center)
-                )
-                if (a.busy) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(a.tone(a.card, a.accent, 0.14f)))
-                            .padding(start = 8.dp, top = 4.dp, end = 9.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SyncSpinnerArc(
-                            accent = a.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "Обновление",
-                            fontSize = with(density) { 11.dp.toSp() },
-                            color = Color(a.ink),
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-
-            // head row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Расписание",
-                    fontSize = 30.sp,
-                    fontWeight = fontWeightForSize(a, 30),
-                    color = Color(a.ink),
-                    modifier = Modifier.weight(1f)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .javaRippleClick(
-                            a = a,
-                            circle = true,
-                            contentDesc = "Изменения${if (unread > 0) " $unread" else ""}"
-                        ) {
-                            a.changesPage = true
-                            a.pendingPageAnim = 1
-                            a.showChanges()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    HeaderGlyphHistory(
-                        accent = a.accent,
-                        badgeTextColor = a.contrast(a.accent),
-                        unread = unread,
-                        modifier = Modifier.size(width = 40.dp, height = 32.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .javaRippleClick(
-                            a = a,
-                            circle = true,
-                            contentDesc = "Обновить расписание"
-                        ) { a.sync() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    HeaderGlyphRefresh(accent = a.accent, modifier = Modifier.fillMaxSize())
-                }
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .javaRippleClick(
-                            a = a,
-                            circle = true,
-                            contentDesc = "Настройки"
-                        ) {
-                            a.savedAppearanceScrollY = 0
-                            a.pendingPageAnim = 1
-                            a.appearance()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    HeaderGlyphGear(
-                        accent = a.accent,
-                        updateAvailable = updateAvail,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-
-            ModeSwitch(
-                a = a,
-                weekly = weekly,
-                onSelect = { isWeekly ->
-                    if (weekly == isWeekly) return@ModeSwitch
-                    weekly = isWeekly
-                    a.week = isWeekly
-                    if (!isWeekly) {
-                        val today = MainActivity.studyDay(Data.today())
-                        selected = today
-                        a.day = today
-                    }
-                }
-            )
-            Spacer(Modifier.height(12.dp))
-        }
-
-        // scheduleStage
-        AnimatedContent(
-            targetState = weekly,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            transitionSpec = {
-                (fadeIn(tween(260, easing = SmoothEase)) +
-                    slideInVertically(tween(260, easing = SmoothEase)) { with(density) { 14.dp.roundToPx() } })
-                    .togetherWith(
-                        fadeOut(tween(180, easing = SmoothEase)) +
-                            slideOutVertically(tween(180, easing = SmoothEase)) { with(density) { -8.dp.roundToPx() } }
-                    )
-            },
-            label = "scheduleMode"
-        ) { isWeekly ->
-            val baseText = rememberSaveable(isWeekly) { selected.toString() }
-            val base = LocalDate.parse(baseText)
-            val pager = rememberPagerState(initialPage = 5000) { 10001 }
-            val scope = rememberCoroutineScope()
-
-            LaunchedEffect(pager.settledPage, isWeekly) {
-                val newDay = dateAt(base, pager.settledPage - 5000, isWeekly)
-                selected = newDay
-                a.day = newDay
-            }
-
-            HorizontalPager(
-                state = pager,
-                beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize()
-            ) { page ->
-                val pageDate = dateAt(base, page - 5000, isWeekly)
-                SchedulePage(
-                    a = a,
-                    targetDay = pageDate,
-                    weekly = isWeekly,
-                    onShiftWeek = { dir ->
-                        scope.launch {
-                            val next = (pager.currentPage + dir).coerceIn(0, 10000)
-                            pager.animateScrollToPage(
-                                next,
-                                animationSpec = tween(durationMillis = 290, easing = SmoothEase)
-                            )
-                        }
-                    },
-                    onSelectDay = { pickedDay ->
-                        if (page == pager.settledPage) {
-                            a.day = pickedDay
-                            selected = pickedDay
-                        }
-                    },
-                    insetLeft = insetLeft,
-                    insetRight = insetRight,
-                    insetBottom = insetBottom
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SchedulePage(
-    a: MainActivity,
-    targetDay: LocalDate,
-    weekly: Boolean,
-    onShiftWeek: (Int) -> Unit,
-    onSelectDay: (LocalDate) -> Unit,
-    insetLeft: Dp,
-    insetRight: Dp,
-    insetBottom: Dp
-) {
-    @Suppress("UNUSED_VARIABLE")
-    val extRev = LocalExternalRevision.current
-    val density = LocalDensity.current
-    val curDay = MainActivity.studyDay(targetDay)
-    val start = curDay.minusDays((curDay.dayOfWeek.value - 1).toLong())
-    val days = remember(curDay, weekly) {
-        if (weekly) (0..5).map { start.plusDays(it.toLong()) } else listOf(curDay)
-    }
-    var pickedDay by remember(curDay) { mutableStateOf(curDay) }
-    val scrollState = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    val dayOffsets = remember(days) { mutableStateListOf(*Array(days.size) { 0 }) }
-    val pullState = rememberPullToRefreshState()
-
-    val prefs = Data.prefs(a)
-    val dataSnapshot = prefs.getString("data", "{}")
-    val statusText = if (a.busy) "Обновление…" else SyncStatus.display(a)
-    val rowsList = remember(days, dataSnapshot) { days.map { Data.rows(a, it) } }
-    var nowMinute by remember { mutableStateOf(java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Yekaterinburg")).toLocalDateTime()) }
-    LaunchedEffect(Unit) { while(true) { delay(15000); nowMinute = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Yekaterinburg")).toLocalDateTime() } }
-    val timingClock = nowMinute
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        PullToRefreshBox(
-            isRefreshing = a.busy,
-            onRefresh = { a.sync() },
-            state = pullState,
-            indicator = {
-                PullRefreshPill(pullState.distanceFraction, a.busy, Color(a.card), Color(a.ink), Modifier.align(Alignment.TopCenter))
-            },
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = pullRefreshSpace(pullState.distanceFraction, a.busy))
-                    .verticalFadingEdges(14.dp)
-                    .verticalScroll(scrollState)
-                    .padding(
-                        start = 20.dp + insetLeft,
-                        top = 4.dp,
-                        end = 20.dp + insetRight,
-                        bottom = insetBottom + 20.dp
-                    )
-            ) {
-                if (weekly) {
-                    val fmt = remember { DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru")) }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .javaRippleClick(
-                                    a = a,
-                                    circle = true,
-                                    contentDesc = "Предыдущая неделя"
-                                ) { onShiftWeek(-1) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ChevronGlyph(right = false, color = a.accent, modifier = Modifier.fillMaxSize())
-                        }
-                        Text(
-                            text = start.format(fmt) + " — " + start.plusDays(5).format(fmt),
-                            fontSize = 14.sp,
-                            color = Color(a.ink),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .javaRippleClick(
-                                    a = a,
-                                    circle = true,
-                                    contentDesc = "Следующая неделя"
-                                ) { onShiftWeek(1) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            ChevronGlyph(right = true, color = a.accent, modifier = Modifier.fillMaxSize())
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-
-                    val shortDays = remember { listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб") }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        days.forEachIndexed { idx, d ->
-                            val sel = d == pickedDay
-                            val bgCol = if (sel) Color(a.accent) else Color(a.card)
-                            val fgCol = if (sel) Color(a.contrast(a.accent)) else Color(a.ink)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(bgCol)
-                                    .let { m ->
-                                        val b = if (!sel) cardBorder(a) else null
-                                        if (b != null) m.border(b, RoundedCornerShape(14.dp)) else m
-                                    }
-                                    .javaRippleClick(a = a, cornerRadiusDp = 14, selected = sel) {
-                                        pickedDay = d
-                                        onSelectDay(d)
-                                        val targetY = (dayOffsets.getOrNull(idx) ?: 0) - with(density) { 4.dp.roundToPx() }
-                                        scope.launch {
-                                            scrollState.animateScrollTo(targetY.coerceAtLeast(0))
-                                        }
-                                    }
-                                    .padding(vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${shortDays[idx]}\n${d.dayOfMonth}",
-                                    fontSize = 15.sp,
-                                    color = fgCol,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
-
-                days.forEachIndexed { i, d ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onGloballyPositioned { coords ->
-                                if (i < dayOffsets.size) {
-                                    dayOffsets[i] = coords.positionInParent().y.roundToInt()
-                                }
-                            }
-                    ) {
-                        Text(
-                            text = Data.date(d),
-                            fontSize = 22.sp,
-                            fontWeight = fontWeightForSize(a, 22),
-                            color = Color(a.ink)
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        val arr = rowsList[i]
-                        if (arr == null || arr.length() == 0) {
-                            Text(
-                                text = if (arr == null) "Нет подтверждённых данных" else "Нет занятий",
-                                fontSize = 16.sp,
-                                color = Color(a.muted)
-                            )
-                            Spacer(Modifier.height(12.dp))
-                        } else {
-                            for (j in 0 until arr.length()) {
-                                val o = arr.optJSONObject(j) ?: continue
-                                val timing = UiPreferences.timing(d, o.optInt("pair"), timingClock)
-                                val past = a.getPreferences(0).getInt("pastLessons", 0)
-                                if (!weekly && timing.first && past == 2) continue
-                                LessonCard(a, o, timing.second, !weekly && timing.first && past == 1)
-                                Spacer(Modifier.height((12*UiPreferences.density(a)).dp))
-                            }
-                        }
-                    }
-                }
-
-                Text(
-                    text = statusText,
-                    fontSize = 12.sp,
-                    color = Color(a.muted)
-                )
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-
-        FancyScrollbar(
-            a = a,
-            scrollState = scrollState,
-            topPad = 8.dp,
-            bottomPad = max(12f, insetBottom.value + 12f).dp
-        )
-    }
-}
-
-@Composable
-private fun LessonCard(a: MainActivity, o: JSONObject, countdown: String?, dimmed: Boolean = false) {
-    val p = a.getPreferences(0)
-    val pair = o.optInt("pair")
-    val radius = p.getInt("radius", 22)
-    val scale = UiPreferences.density(a)
-    val pad = ((6 + p.getInt("spacing", 50) / 5)*scale).dp
-    val hlPractice = p.getBoolean("highlightPractice", true)
-    val hlCredit = p.getBoolean("highlightCredit", true)
-    val title = o.optString("title")
-    val lessonType = Data.lessonType(o.optString("type"), title)
-    val isPractice = lessonType == "Практическое занятие"
-    val isCredit = lessonType == "Зачёт" || lessonType == "Дифференцированный зачёт"
-    val highlighted = (isPractice && hlPractice) || (isCredit && hlCredit)
-
-    val headColor: Int
-    val bgColor: Color
-    val border: BorderStroke?
-
-    if (highlighted) {
-        headColor = if (isCredit) a.resolvedCreditAccent() else a.resolvedPracticeAccent()
-        val bagsuWarm = isPractice && a.bagsu() && p.getInt("practiceColorCustom", 0) == 0
-        val hlStyle = p.getInt("highlightStyle", MainActivity.HL_BORDER_FILL)
-            .coerceIn(MainActivity.HL_BORDER_FILL, MainActivity.HL_FILL)
-        val strength = p.getInt("highlightStrength", 55).coerceIn(0, 100)
-        val dark = a.contrast(a.card) == -1
-        val fillAmount = (if (dark) 0.08f else 0.05f) + (strength / 100f) * (if (dark) 0.28f else 0.18f)
-        val strokeDp = if (strength < 25) 1 else if (strength > 78) 3 else 2
-
-        bgColor = when {
-            hlStyle == MainActivity.HL_BORDER -> Color(a.card)
-            bagsuWarm -> {
-                val warmFill = if (dark) 0xff39290f.toInt() else 0xfffff2d5.toInt()
-                Color(a.tone(a.card, warmFill, min(1f, 0.45f + strength / 160f)))
-            }
-            else -> {
-                val amt = if (hlStyle == MainActivity.HL_FILL) min(0.42f, fillAmount * 1.35f) else fillAmount
-                Color(a.tone(a.card, headColor, amt))
-            }
-        }
-        border = if (hlStyle != MainActivity.HL_FILL) {
-            val strokeCol = if (bagsuWarm) (if (dark) 0xffffc247.toInt() else 0xffc18416.toInt()) else headColor
-            BorderStroke(strokeDp.dp, Color(strokeCol))
-        } else {
-            null
-        }
-    } else {
-        headColor = a.accent
-        bgColor = Color(a.card)
-        border = cardBorder(a)
-    }
-
-    val time = if (pair in 1..Data.TIMES.size) Data.TIMES[pair - 1] else ""
-    val headerText = "$pair пара  •  $time" + if (lessonType.isEmpty() || !p.getBoolean("showLessonType", true)) "" else "  $lessonType"
-    val teacher = Data.teacherLabel(o.optString("teacher"))
-    val room = o.optString("room")
-
-    Surface(
-        color = bgColor,
-        shape = RoundedCornerShape(radius.dp),
-        border = border,
-        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = if(dimmed) .55f else 1f }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = pad, top = pad, end = pad, bottom = pad + 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = headerText,
-                fontSize = (13*scale).sp,
-                color = txtColor(a, headColor)
-            )
-            Text(
-                text = title,
-                fontSize = (19*scale).sp,
-                fontWeight = fontWeightForSize(a, 19),
-                color = Color(a.ink)
-            )
-            if(p.getBoolean("lessonCountdown",false)) countdown?.let {
-                Text(it, fontSize = (12*scale).sp, color = Color(a.muted))
-            }
-            if (teacher.isNotEmpty() && p.getBoolean("showTeacher",true)) {
-                Text(
-                    text = teacher,
-                    fontSize = (14*scale).sp,
-                    color = Color(a.muted)
-                )
-            }
-            if (room.isNotEmpty()) {
-                Text(
-                    text = "Аудитория $room",
-                    fontSize = (14*scale).sp,
-                    color = Color(a.secondaryAccent)
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun BackPill(a: MainActivity, label: String, onClick: () -> Unit) {
+    val press = rememberPressFeedback(a)
     TextButton(
-        onClick = onClick,
+        onClick = { press(); onClick() },
         colors = ButtonDefaults.textButtonColors(containerColor = Color(a.card).copy(alpha = 1f)),
         border = BorderStroke(1.dp, Color(a.muted).copy(alpha = .25f)),
         shape = RoundedCornerShape(20.dp),
@@ -1214,8 +549,9 @@ private fun ActionPillButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val press = rememberPressFeedback()
     FilledTonalButton(
-        onClick = onClick,
+        onClick = { press(); onClick() },
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp)
     ) {
@@ -1437,532 +773,361 @@ private data class ColorPickerRequest(
     val previewKey: String? = null
 )
 
+private enum class SettingsCategory(val title: String, val icon: ImageVector) {
+    Menu("Настройки", Icons.Default.Settings),
+    Personalization("Персонализация", Icons.Default.Palette),
+    Schedule("Расписание и карточки", Icons.Default.DateRange),
+    Behavior("Поведение и отклик", Icons.Default.Vibration),
+    Data("Профили и данные", Icons.Default.Folder)
+}
+
+private val themeLabels = listOf("Система", "Белая", "Чёрная")
+private val densityLabels = listOf("Компактно", "Обычно", "Крупно")
+private val motionLabels = listOf("Плавные", "Быстрые", "Минимум")
+
+private fun settingsColorScheme(dark: Boolean): ColorScheme = if (dark) {
+    darkColorScheme(
+        background = Color(0xff10100e), surface = Color(0xff20201e),
+        surfaceVariant = Color(0xff2a2a27), onBackground = Color(0xfff7f6ef),
+        onSurface = Color(0xfff7f6ef), onSurfaceVariant = Color(0xffc7c7bf),
+        primary = Color(0xff93dbc4), onPrimary = Color(0xff12241e),
+        secondaryContainer = Color(0xff2b4740), onSecondaryContainer = Color(0xffe6f4ed),
+        outline = Color(0xff8d9189), outlineVariant = Color(0xff3d3f39)
+    )
+} else {
+    lightColorScheme(
+        background = Color(0xfffffdf7), surface = Color.White,
+        surfaceVariant = Color(0xffeee9e3), onBackground = Color(0xff10100e),
+        onSurface = Color(0xff10100e), onSurfaceVariant = Color(0xff62655e),
+        primary = Color(0xff17664f), onPrimary = Color.White,
+        secondaryContainer = Color(0xffd0eee2), onSecondaryContainer = Color(0xff123c31),
+        outline = Color(0xff73766d), outlineVariant = Color(0xffe6e2e0)
+    )
+}
+
 @Composable
 private fun SettingsScreen(a: MainActivity) {
-    @Suppress("UNUSED_VARIABLE")
-    val extRev = LocalExternalRevision.current
-    val density = LocalDensity.current
-    val insetLeft = with(density) { a.insetLeft.toDp() }
-    val insetTop = with(density) { a.insetTop.toDp() }
-    val insetRight = with(density) { a.insetRight.toDp() }
-    val insetBottom = with(density) { a.insetBottom.toDp() }
-
+    val rev = LocalExternalRevision.current
     val p = a.getPreferences(0)
-    val preview = remember { SettingsPreviewState() }
-    var localRevision by remember { mutableIntStateOf(0) }
-    var layoutMode by remember { mutableIntStateOf(a.getSettingsLayout(p)) }
-    var activeTab by remember { mutableIntStateOf(a.activeSettingsTab.coerceIn(0, 1)) }
-    var gearAnimMode by remember { mutableIntStateOf(0) }
-    var colorPickerRequest by remember { mutableStateOf<ColorPickerRequest?>(null) }
-    var showGradientDialog by remember { mutableStateOf(false) }
-    var fullPreview by remember { mutableStateOf(false) }
-
-    fun refreshThemeAndUi() {
-        a.loadTheme()
-        ComposeUi.bumpRevision()
-        localRevision++
-        preview.changed()
-    }
-
-    CompositionLocalProvider(LocalSettingsPreview provides preview) {
-    @Suppress("UNUSED_VARIABLE")
-    val revRead = localRevision
     val dark = a.isDarkTheme(p)
-    if (fullPreview) {
-        Dialog(onDismissRequest = { fullPreview = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = true)) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .65f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { fullPreview = false }) {
-                Surface(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp),
-                    shape = RoundedCornerShape(24.dp), color = Color(a.card)) {
-                    Column(Modifier.fillMaxSize()) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Предпросмотр", color = Color(a.ink), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { fullPreview = false }, colors = ButtonDefaults.textButtonColors(
-                                contentColor = Color(UiPreferences.readable(a.accent,a.card,4.5)))) { Text("Закрыть") }
-                        }
-                        JuiceDesign.FullPreview(a, extRev, Modifier.weight(1f).fillMaxWidth()) { pair, title, type, teacher, room, countdown ->
-                            LessonCard(a, JSONObject().put("pair",pair).put("title",title).put("type",type)
-                                .put("teacher",teacher).put("room",room), countdown)
-                        }
-                    }
-                }
-            }
-        }
+    val density = LocalDensity.current
+    val left = with(density) { a.insetLeft.toDp() }
+    val right = with(density) { a.insetRight.toDp() }
+    val top = with(density) { a.insetTop.toDp() }
+    val bottom = with(density) { a.insetBottom.toDp() }
+    var category by rememberSaveable { mutableStateOf(SettingsCategory.Menu) }
+    val preview = remember { SettingsPreviewState() }
+    val scrolls = rememberSaveableStateHolder()
+    var picker by remember { mutableStateOf<ColorPickerRequest?>(null) }
+    var gradientDialog by remember { mutableStateOf(false) }
+    var gearAnimation by remember { mutableIntStateOf(0) }
+
+    fun refresh() {
+        a.loadTheme()
+        preview.changed()
+        ComposeUi.bumpRevision()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Transparent)
-    ) {
-        // settingsTopBox
-        Column(modifier = Modifier.fillMaxWidth().background(Color(a.card))) {
-            // settingsHeader
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = 20.dp + insetLeft,
-                        top = insetTop + 10.dp,
-                        end = 20.dp + insetRight,
-                        bottom = 6.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(a.card))
-                        .let { m ->
-                            val b = cardBorder(a)
-                            if (b != null) m.border(b, RoundedCornerShape(20.dp)) else m
-                        }
-                        .javaRippleClick(a = a, circle = true, contentDesc = "Назад") {
-                            a.editing = false
-                            a.savedAppearanceScrollY = 0
-                            a.pendingPageAnim = -1
-                            Widget.refresh(a)
-                            a.show()
+    fun back() {
+        if (category == SettingsCategory.Menu) a.returnToSchedule()
+        else category = SettingsCategory.Menu
+    }
+
+    BackHandler(enabled = a.editing && category != SettingsCategory.Menu) { back() }
+    MaterialTheme(colorScheme = settingsColorScheme(dark)) {
+        CompositionLocalProvider(LocalSettingsPreview provides preview) {
+            val scheme = MaterialTheme.colorScheme
+            val press = rememberPressFeedback(a)
+            Surface(color = scheme.background, contentColor = scheme.onBackground, modifier = Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().padding(start = left, end = right), contentAlignment = Alignment.TopCenter) {
+                    val previewHeight = (LocalConfiguration.current.screenHeightDp.dp * .42f).coerceAtMost(290.dp)
+                    AnimatedContent(
+                        targetState = category, modifier = Modifier.widthIn(max = 616.dp).fillMaxSize().clipToBounds(),
+                        transitionSpec = {
+                            val duration = UiPreferences.motion(a)
+                            val direction = if (targetState == SettingsCategory.Menu) -1 else 1
+                            (fadeIn(tween(duration)) + slideInHorizontally(tween(duration)) { direction * it / 6 })
+                                .togetherWith(fadeOut(tween(duration)) + slideOutHorizontally(tween(duration)) { -direction * it / 6 })
                         },
-                    contentAlignment = Alignment.Center
-                ) {
-                    ChevronGlyph(right = false, color = a.accent, modifier = Modifier.fillMaxSize())
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "Настройки",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(a.ink),
-                    modifier = Modifier.weight(1f)
-                )
-                val hasUpdate = AppUpdate.available(a)
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(if (hasUpdate) a.accent else a.card))
-                        .let { m ->
-                            val b = if (!hasUpdate) cardBorder(a) else null
-                            if (b != null) m.border(b, RoundedCornerShape(16.dp)) else m
-                        }
-                        .javaRippleClick(a = a, cornerRadiusDp = 16, selected = hasUpdate) {
-                            AppUpdate.action(a)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (hasUpdate) "Обновить" else "Версия",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(if (hasUpdate) UiPreferences.readable(a.contrast(a.accent),a.accent,4.5) else UiPreferences.readable(a.accent,a.card,4.5))
-                    )
-                }
-            }
-
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Предпросмотр расписания", modifier = Modifier.weight(1f), color = Color(a.ink), fontSize = 13.sp)
-                TextButton(onClick = { fullPreview = true }, colors = ButtonDefaults.textButtonColors(
-                    contentColor = Color(UiPreferences.readable(a.accent,a.card,4.5)))) { Text("На весь экран") }
-            }
-
-            // settingsTabsSlot
-            if (layoutMode == 1) {
-                SettingsTabsBar(
-                    activeTab = activeTab,
-                    onSelectTab = { idx ->
-                        if (activeTab != idx) {
-                            activeTab = idx
-                            a.activeSettingsTab = idx
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = 20.dp + insetLeft,
-                            top = 2.dp,
-                            end = 20.dp + insetRight,
-                            bottom = 6.dp
-                        )
-                )
-            }
-        }
-
-        // Keep a single settings content tree, including during rapid tab changes.
-        val stageKey = if (layoutMode == 1) Pair(1, activeTab) else Pair(0, 0)
-        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-        key(stageKey) {
-            val (mode, tab) = stageKey
-            val scrollState = rememberScrollState()
-            Box(modifier = Modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .padding(
-                            start = 20.dp + insetLeft,
-                            top = 6.dp,
-                            end = 20.dp + insetRight,
-                            bottom = insetBottom + 24.dp
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if ((mode == 0 || tab == 0) && JuiceDesign.mode(a, revRead) != 6 &&
-                        p.getBoolean("juiceReferenceColors", true)) {
-                        Surface(modifier = Modifier.fillMaxWidth(), color = Color(a.card),
-                            shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Color(a.muted).copy(alpha = .2f))) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Включены цвета макета", fontWeight = FontWeight.SemiBold, color = Color(a.ink))
-                                Text("Цвета и фон темы не применяются к расписанию, пока включена палитра макета.", color = Color(a.muted))
-                                TextButton(colors = ButtonDefaults.textButtonColors(contentColor = Color(a.accent)), onClick = {
-                                    p.edit().putBoolean("juiceReferenceColors", false).apply()
-                                    refreshThemeAndUi()
-                                }) { Text("Выключить цвета макета") }
-                            }
-                        }
-                    }
-                    if (mode == 1) {
-                        if (tab == 0) {
-                            SettingsSection(a, "Фон") {
-BackgroundControlsSection(
-                                a = a,
-                                p = p,
-                                dark = dark,
-                                gearAnimMode = gearAnimMode,
-                                onConsumeGearAnim = { gearAnimMode = 0 },
-                                onSetGearAnim = { gearAnimMode = it },
-                                onOpenGradientDialog = { showGradientDialog = true },
-                                onOpenColorPicker = { colorPickerRequest = it },
-                                onChanged = { refreshThemeAndUi() }
-                            )
-                            }
-                            SettingsSection(a, "Тема и цвета") {
-ThemeControlsSection(
-                                a = a,
-                                p = p,
-                                dark = dark,
-                                onOpenColorPicker = { colorPickerRequest = it },
-                                onChanged = { refreshThemeAndUi() }
-                            )
-                            }
-                        } else {
-                            SettingsSection(a, "Карточки и расписание") {
-LessonControlsSection(
-                                a = a,
-                                p = p,
-                                onOpenColorPicker = { colorPickerRequest = it },
-                                onChanged = { refreshThemeAndUi() }
-                            )
-                            }
-                            SettingsSection(a, "Приложение") {
-SettingsLayoutAndAppSection(
-                                a = a,
-                                layoutMode = layoutMode,
-                                onSelectLayout = { m ->
-                                    if (layoutMode != m) {
-                                        activeTab = 0
-                                        a.activeSettingsTab = 0
-                                        p.edit().putInt("settingsLayout", m).apply()
-                                        layoutMode = m
-                                        preview.changed()
+                        label = "settingsNavigation"
+                    ) { page ->
+                        scrolls.SaveableStateProvider(page.name) {
+                            Column(Modifier.fillMaxSize().padding(top = top, bottom = bottom)) {
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(72.dp)) {
+                                    IconButton(onClick = { press(); back() }, modifier = Modifier.align(Alignment.CenterStart)) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад")
+                                    }
+                                    Text(page.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
+                                }
+                                if (page == SettingsCategory.Personalization || page == SettingsCategory.Schedule) {
+                                    SettingsLivePreview(a, rev, preview, previewHeight, Modifier.padding(horizontal = 16.dp))
+                                }
+                                Column(
+                                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    when (page) {
+                                        SettingsCategory.Menu -> SettingsCategoryMenu(a) { next -> category = next }
+                                        SettingsCategory.Personalization -> {
+                                            SettingsSection("Варианты дизайна") { JuiceDesign.Settings(a, rev, ::refresh) }
+                                            SettingsSection("Тема и цвета") { ThemeControlsSection(a, p, dark, { picker = it }, ::refresh) }
+                                            SettingsSection("Стиль фона и градиент") {
+                                                BackgroundControlsSection(a, p, dark, gearAnimation, { gearAnimation = 0 },
+                                                    { gearAnimation = it }, { gradientDialog = true }, { picker = it }, ::refresh)
+                                            }
+                                            SettingsSection("Шрифт расписания") { FontControls(a, ::refresh) }
+                                        }
+                                        SettingsCategory.Schedule -> SettingsSection("Отображение расписания") {
+                                            LessonControlsSection(a, p, { picker = it }, ::refresh)
+                                        }
+                                        SettingsCategory.Behavior -> SettingsSection("Поведение и отклик") {
+                                            SettingsChoice(a, "Анимации", "motionLevel", motionLabels, onChanged = ::refresh)
+                                            SettingsToggle(a, "Вибрация при нажатиях", "haptics", false, ::refresh)
+                                        }
+                                        SettingsCategory.Data -> SettingsSection("Данные приложения") {
+                                            Text("Расписание и история изменений сохраняются на устройстве.",
+                                                color = scheme.onSurfaceVariant)
+                                            ActionPillButton(label = "Проверить обновления приложения") { AppUpdate.check(a, true) }
+                                            if (AppUpdate.available(a)) {
+                                                ActionPillButton(label = AppUpdate.label(a)) { AppUpdate.action(a) }
+                                            }
+                                            Text("Версия", fontWeight = FontWeight.SemiBold)
+                                            Text(AppUpdate.info(a), color = scheme.onSurfaceVariant, fontSize = 13.sp)
+                                        }
                                     }
                                 }
-                            )
+                                if (page == SettingsCategory.Menu) SettingsBottomNavigation(a)
                             }
                         }
-                    } else {
-                        SettingsSection(a, "Тема и цвета") {
-ThemeControlsSection(
-                            a = a,
-                            p = p,
-                            dark = dark,
-                            onOpenColorPicker = { colorPickerRequest = it },
-                            onChanged = { refreshThemeAndUi() }
-                        )
-                            }
-                        SettingsSection(a, "Фон") {
-BackgroundControlsSection(
-                            a = a,
-                            p = p,
-                            dark = dark,
-                            gearAnimMode = gearAnimMode,
-                            onConsumeGearAnim = { gearAnimMode = 0 },
-                            onSetGearAnim = { gearAnimMode = it },
-                            onOpenGradientDialog = { showGradientDialog = true },
-                            onOpenColorPicker = { colorPickerRequest = it },
-                            onChanged = { refreshThemeAndUi() }
-                        )
-                            }
-                        SettingsSection(a, "Карточки и расписание") {
-LessonControlsSection(
-                            a = a,
-                            p = p,
-                            onOpenColorPicker = { colorPickerRequest = it },
-                            onChanged = { refreshThemeAndUi() }
-                        )
-                            }
-                        SettingsSection(a, "Приложение") {
-SettingsLayoutAndAppSection(
-                            a = a,
-                            layoutMode = layoutMode,
-                            onSelectLayout = { m ->
-                                if (layoutMode != m) {
-                                    activeTab = 0
-                                    a.activeSettingsTab = 0
-                                    p.edit().putInt("settingsLayout", m).apply()
-                                    layoutMode = m
-                                        preview.changed()
-                                }
-                            }
-                        )
-                            }
                     }
-                    Spacer(Modifier.height(0.dp))
                 }
+            }
 
-                FancyScrollbar(
-                    a = a,
-                    scrollState = scrollState,
-                    topPad = 8.dp,
-                    bottomPad = max(12f, insetBottom.value + 12f).dp
-                )
+            picker?.let { request ->
+                ColorPickerDialog(a, request, onLiveUpdated = { color ->
+                    request.previewKey?.let { preview.update(it, color) }
+                }, onDismiss = {
+                    picker = null
+                    request.onDone()
+                    preview.finish()
+                    refresh()
+                })
+            }
+            if (gradientDialog) {
+                GradientAngleDialog(a, p, onAngleChanged = { preview.update("gradientAngle", it) }, onDismiss = {
+                    gradientDialog = false
+                    preview.finish()
+                    refresh()
+                    Widget.refresh(a)
+                })
             }
         }
-            AutoSettingsPreview(a, extRev, preview, Modifier.align(Alignment.TopCenter)
-                .padding(start = 16.dp + insetLeft, end = 16.dp + insetRight, top = 6.dp))
-        }
     }
-
-    val activePicker = colorPickerRequest
-    if (activePicker != null) {
-        ColorPickerDialog(
-            a = a,
-            request = activePicker,
-            onLiveUpdated = { color ->
-                val key = activePicker.previewKey
-                if(key != null) preview.update(key,color) else preview.changed()
-            },
-            onDismiss = {
-                colorPickerRequest = null
-                activePicker.onDone()
-                preview.finish()
-                refreshThemeAndUi()
-            }
-        )
-    }
-
-    if (showGradientDialog) {
-        GradientAngleDialog(
-            a = a,
-            p = p,
-            onAngleChanged = { angle -> preview.update("gradientAngle",angle) },
-            onDismiss = {
-                showGradientDialog = false
-                preview.finish()
-                Widget.refresh(a)
-                refreshThemeAndUi()
-            }
-        )
-    }
-}
 }
 
 @Composable
-private fun AutoSettingsPreview(a: MainActivity, revision: Int, state: SettingsPreviewState, modifier: Modifier) {
-    val trigger = state.trigger
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(trigger) {
-        if(trigger > 0) {
-            visible = true
-            delay(2200)
-            visible = false
+private fun SettingsCategoryMenu(a: MainActivity, navigate: (SettingsCategory) -> Unit) {
+    LocalExternalRevision.current
+    val p = a.getPreferences(0)
+    val scheme = MaterialTheme.colorScheme
+    val press = rememberPressFeedback(a)
+    val start = if (p.getBoolean("startWeek", false)) "Неделя" else "День"
+    val animation = motionLabels[p.getInt("motionLevel", 0).coerceIn(motionLabels.indices)]
+    val vibration = if (p.getBoolean("haptics", false)) "вибрация вкл." else "вибрация выкл."
+    val entries = listOf(
+        SettingsCategory.Personalization to "${JuiceDesign.names[JuiceDesign.mode(a)]} · ${themeLabels[a.getThemeMode(p)]}",
+        SettingsCategory.Schedule to "$start · ${densityLabels[p.getInt("cardDensity", 1).coerceIn(densityLabels.indices)]}",
+        SettingsCategory.Behavior to "$animation · $vibration",
+        SettingsCategory.Data to AppUpdate.installedDisplay(a)
+    )
+    entries.forEachIndexed { index, (category, description) ->
+        val badge = listOf(Color(0xfff9b7b3), Color(0xff71dabb), Color(0xffb8cbd9), scheme.surfaceVariant)[index]
+        Surface(
+            onClick = { press(); navigate(category) }, shape = RoundedCornerShape(22.dp),
+            color = scheme.surface, modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(Modifier.defaultMinSize(minHeight = 76.dp).padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).clip(CircleShape).background(badge), contentAlignment = Alignment.Center) {
+                    Icon(category.icon, null, tint = if (index == 3) scheme.onSurface else Color(0xff10100e),
+                        modifier = Modifier.size(18.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(category.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(description, color = scheme.onSurfaceVariant, fontSize = 13.sp)
+                }
+                Icon(Icons.Default.ChevronRight, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
         }
     }
-    AnimatedVisibility(visible = visible, modifier = modifier,
-        enter = slideInVertically(tween(190, easing = FastOutSlowInEasing)) { -it / 3 } + fadeIn(tween(150)),
-        exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 3 } + fadeOut(tween(150))) {
-        Surface(modifier = Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(20.dp)),
-            color = Color(a.card), shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, Color(a.muted).copy(alpha=.2f))) {
+}
+
+@Composable
+private fun SettingsBottomNavigation(a: MainActivity) {
+    val scheme = MaterialTheme.colorScheme
+    val press = rememberPressFeedback(a)
+    HorizontalDivider(color = scheme.outlineVariant)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        TextButton(onClick = { press(); a.returnToSchedule() }) {
+            Icon(Icons.Default.DateRange, null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("Расписание", fontSize = 11.sp)
+        }
+        TextButton(onClick = { press(); a.showChanges() }) {
+            Icon(Icons.Default.History, null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("Изменения", fontSize = 11.sp)
+        }
+        Row(Modifier.defaultMinSize(minHeight = 48.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(Icons.Default.Settings, null, modifier = Modifier.size(16.dp))
+            Text("Настройки", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun SettingsLivePreview(a: MainActivity, revision: Int, state: SettingsPreviewState, maxHeight: Dp, modifier: Modifier) {
+    val trigger = state.trigger
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(trigger) { visible = true }
+    val duration = UiPreferences.motion(a)
+    AnimatedVisibility(visible, modifier = modifier.fillMaxWidth(),
+        enter = slideInVertically(tween(duration)) { -it / 4 } + fadeIn(tween(duration))) {
+        Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
             JuiceDesign.AutoPreview(a, revision, state.draft, Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
-private fun SettingsSection(a: MainActivity, title: String, content: @Composable () -> Unit) {
-    Surface(color = Color(a.bg or 0xff000000.toInt()), shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, Color(UiPreferences.readable(a.muted,a.bg,4.5)).copy(alpha = .16f)),
-        modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
+private fun SettingsSection(title: String, content: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(color = scheme.surface, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             content()
         }
     }
 }
 
 @Composable
-private fun SettingsPreviewBlock(
-    a: MainActivity,
-    p: SharedPreferences,
-    modifier: Modifier = Modifier,
-    expanded: Boolean = false
+private fun SettingsChoice(
+    a: MainActivity, label: String, key: String, options: List<String>, default: Int = 0, onChanged: () -> Unit
 ) {
-    val rev = LocalExternalRevision.current
-    if (JuiceDesign.mode(a, rev) != 6) {
-        JuiceDesign.Preview(a, rev, modifier, expanded)
-        return
-    }
-    val radius = p.getInt("radius", 22)
-    val hlPractice = p.getBoolean("highlightPractice", true)
-    val hlCredit = p.getBoolean("highlightCredit", true)
-    val dark = a.contrast(a.card) == -1
-    val hlStyle = p.getInt("highlightStyle", MainActivity.HL_BORDER_FILL)
-        .coerceIn(MainActivity.HL_BORDER_FILL, MainActivity.HL_FILL)
-    val strength = p.getInt("highlightStrength", 55).coerceIn(0, 100)
-    val fillAmount = (if (dark) 0.08f else 0.05f) + (strength / 100f) * (if (dark) 0.28f else 0.18f)
-    val strokeDp = if (strength < 25) 1 else if (strength > 78) 3 else 2
-
-    fun previewCardStyle(color: Int, bagsuWarm: Boolean): Pair<Color, BorderStroke?> {
-        val bgCol = when {
-            hlStyle == MainActivity.HL_BORDER -> Color(a.card)
-            bagsuWarm -> {
-                val warmFill = if (dark) 0xff39290f.toInt() else 0xfffff2d5.toInt()
-                Color(a.tone(a.card, warmFill, min(1f, 0.45f + strength / 160f)))
-            }
-            else -> {
-                val amt = if (hlStyle == MainActivity.HL_FILL) min(0.42f, fillAmount * 1.35f) else fillAmount
-                Color(a.tone(a.card, color, amt))
-            }
-        }
-        val b = if (hlStyle != MainActivity.HL_FILL) {
-            val strokeCol = if (bagsuWarm) (if (dark) 0xffffc247.toInt() else 0xffc18416.toInt()) else color
-            BorderStroke(strokeDp.dp, Color(strokeCol))
-        } else {
-            null
-        }
-        return bgCol to b
-    }
-
-    Column(modifier = modifier.background(Color(a.card), RoundedCornerShape(12.dp)).padding(8.dp)) {
-        Text("БАГСУ · ОГБ-21-3", fontSize = 11.sp, color = Color(UiPreferences.readable(a.muted,a.card,4.5)))
-        Text(Data.date(Data.today()), fontSize = if(expanded) 22.sp else 15.sp,
-            fontWeight = FontWeight.SemiBold, color = Color(UiPreferences.readable(a.ink,a.card,4.5)))
-        Text(
-            text = "Предпросмотр · ${a.currentThemeSummary()}",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = Color(a.accent)
-        )
-        Spacer(Modifier.height(4.dp))
-
-        Surface(
-            color = Color(a.card),
-            shape = RoundedCornerShape(radius.dp),
-            border = cardBorder(a),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) {
-                Text(text = "2 пара  •  10:10–11:40", fontSize = 11.sp, color = Color(a.accent))
-                Text(
-                    text = "История государственного и муниципального управления",
-                    fontSize = 14.sp,
-                    color = Color(a.ink),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Севастьянов С. А.  ·  401Ц",
-                    fontSize = 11.sp,
-                    color = Color(a.secondaryAccent),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Spacer(Modifier.height(5.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val pCol = a.resolvedPracticeAccent()
-            val (pBg, pBorder) = if (hlPractice) {
-                previewCardStyle(pCol, a.bagsu() && p.getInt("practiceColorCustom", 0) == 0)
-            } else {
-                Color(a.card) to cardBorder(a)
-            }
-            Surface(
-                color = pBg,
-                shape = RoundedCornerShape(radius.dp),
-                border = pBorder,
-                modifier = Modifier.weight(1f)
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text(
-                        text = "3 пара · Практика",
-                        fontSize = 11.sp,
-                        color = Color(if (hlPractice) pCol else a.accent),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Самоменеджмент",
-                        fontSize = 13.sp,
-                        color = Color(a.ink),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            val cCol = a.resolvedCreditAccent()
-            val (cBg, cBorder) = if (hlCredit) {
-                previewCardStyle(cCol, false)
-            } else {
-                Color(a.card) to cardBorder(a)
-            }
-            Surface(
-                color = cBg,
-                shape = RoundedCornerShape(radius.dp),
-                border = cBorder,
-                modifier = Modifier.weight(1f)
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text(
-                        text = "4 пара · Зачёт",
-                        fontSize = 11.sp,
-                        color = Color(if (hlCredit) cCol else a.accent),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Философия",
-                        fontSize = 13.sp,
-                        color = Color(a.ink),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
+    LocalExternalRevision.current
+    val p = a.getPreferences(0)
+    Text(label, fontSize = 14.sp)
+    MaterialSegmentedChoices(options, p.getInt(key, default).coerceIn(options.indices)) {
+        p.edit().putInt(key, it).apply()
+        onChanged()
     }
 }
 
 @Composable
-private fun SettingsTabsBar(
-    activeTab: Int,
-    onSelectTab: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    MaterialSegmentedChoices(
-        options = listOf("Цвета и фон", "Пары и ещё"),
-        selectedIndex = activeTab,
-        modifier = modifier,
-        onSelect = onSelectTab
-    )
+private fun SettingsToggle(a: MainActivity, label: String, key: String, default: Boolean, onChanged: () -> Unit) {
+    LocalExternalRevision.current
+    val p = a.getPreferences(0)
+    val enabled = p.getBoolean(key, default)
+    val press = rememberPressFeedback(a)
+    fun change(value: Boolean) {
+        if (!enabled && key == "haptics") {
+            p.edit().putBoolean(key, value).apply()
+            press()
+        } else {
+            press()
+            p.edit().putBoolean(key, value).apply()
+        }
+        onChanged()
+    }
+    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable { change(!enabled) },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Switch(checked = enabled, onCheckedChange = { change(it) })
+    }
+}
+
+@Composable
+private fun FontControls(a: MainActivity, onChanged: () -> Unit) {
+    LocalExternalRevision.current
+    val selected = ScheduleFont.selection(a)
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val openFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            busy = true
+            error = null
+            scope.launch {
+                try {
+                    ScheduleFont.import(a, uri)
+                    onChanged()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    error = "Не удалось открыть шрифт. Выберите файл TTF или OTF до 16 МБ."
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+    val press = rememberPressFeedback(a)
+    val chooseFile = { openFont.launch(arrayOf("font/*", "application/octet-stream",
+        "application/x-font-ttf", "application/x-font-otf", "application/x-font-opentype",
+        "application/vnd.ms-opentype", "application/font-sfnt")) }
+    ScheduleFont.names.forEachIndexed { index, name ->
+        Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+            .selectable(selected == index, enabled = !busy, role = Role.RadioButton) {
+                press()
+                if (index == ScheduleFont.CUSTOM && !ScheduleFont.hasCustom(a)) chooseFile()
+                else { ScheduleFont.select(a, index); onChanged() }
+            }, verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = selected == index, onClick = null, modifier = Modifier.padding(end = 12.dp))
+            Text(name, fontSize = 14.sp)
+        }
+    }
+    if (ScheduleFont.hasCustom(a)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { press(); chooseFile() }, enabled = !busy) { Text("Заменить файл") }
+            TextButton(onClick = { press(); ScheduleFont.reset(a); onChanged() }, enabled = !busy) { Text("Сбросить шрифт") }
+        }
+    }
+    if (busy) Text("Загрузка шрифта…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+}
+
+@Composable
+private fun LiveIndicatorControls(a: MainActivity, onOpenColorPicker: (ColorPickerRequest) -> Unit, onChanged: () -> Unit) {
+    LocalExternalRevision.current
+    val p = a.getPreferences(0)
+    SettingsChoice(a, "Индикатор текущей пары", "liveIndicatorMode", listOf("Выкл.", "Статичный", "Пульсация"), 2, onChanged)
+    val selected = UiPreferences.liveColor(a)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf("Зелёный" to UiPreferences.DEFAULT_LIVE_COLOR, "Голубой" to 0xff5eb9ff.toInt(),
+            "Янтарный" to 0xffffb454.toInt(), "Розовый" to 0xffed84b9.toInt()).forEach { (name, color) ->
+            Box(Modifier.size(44.dp).clip(CircleShape).javaRippleClick(a, circle = true,
+                contentDesc = name + if (selected == color) ", выбран" else "") {
+                p.edit().putInt("liveIndicatorColor", color).apply()
+                onChanged()
+            }, contentAlignment = Alignment.Center) {
+                Spacer(Modifier.size(24.dp).background(Color(color), CircleShape)
+                    .then(if (selected == color) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier))
+            }
+        }
+        ColorChip(a, "Свой цвет", selected) {
+            onOpenColorPicker(ColorPickerRequest("Цвет индикатора", selected,
+                onColor = { p.edit().putInt("liveIndicatorColor", it).apply() },
+                onDone = onChanged,
+                onNeutralReset = if (p.contains("liveIndicatorColor")) {
+                    { p.edit().remove("liveIndicatorColor").apply(); onChanged() }
+                } else null,
+                previewKey = "liveIndicatorColor"))
+        }
+    }
 }
 
 @Composable
@@ -1973,6 +1138,8 @@ private fun ThemeControlsSection(
     onOpenColorPicker: (ColorPickerRequest) -> Unit,
     onChanged: () -> Unit
 ) {
+    LocalExternalRevision.current
+    val scheme = MaterialTheme.colorScheme
     val themeMode = a.getThemeMode(p)
     val paletteMode = a.getPaletteMode(p)
     val dynamicIdx = p.getInt("dynamicIndex", 0)
@@ -1982,10 +1149,10 @@ private fun ThemeControlsSection(
         text = "Тема",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = scheme.onSurface
     )
     MaterialSegmentedChoices(
-        options = listOf("Система", "Белая", "Чёрная"),
+        options = themeLabels,
         selectedIndex = themeMode,
         onSelect = { mode ->
             a.selectThemeMode(mode)
@@ -1997,12 +1164,12 @@ private fun ThemeControlsSection(
         text = "Из системы и обоев",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = scheme.onSurface
     )
     Text(
         text = "Подбирается автоматически под ваши обои и палитру Android.",
         fontSize = 13.sp,
-        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
+        color = scheme.onSurfaceVariant
     )
     val dyn = a.dynamicPalettes(dark)
     val dynScroll = rememberScrollState()
@@ -2028,7 +1195,7 @@ private fun ThemeControlsSection(
         text = "Готовые темы",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = scheme.onSurface
     )
     CheckActionPill(
         a = a,
@@ -2041,7 +1208,7 @@ private fun ThemeControlsSection(
     Text(
         text = "Цвет меняется и для белой, и для чёрной темы.",
         fontSize = 13.sp,
-        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
+        color = scheme.onSurfaceVariant
     )
     val presetScroll = rememberScrollState()
     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(presetScroll)) {
@@ -2067,20 +1234,21 @@ private fun ThemeControlsSection(
         text = "Свои цвета",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = scheme.onSurface
     )
     Text(
         text = "Нажмите на элемент, чтобы выбрать точный цвет вручную.",
         fontSize = 13.sp,
-        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
+        color = scheme.onSurfaceVariant
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         listOf(
-            Triple("background", "Фон", a.bg),
-            Triple("surface", "Карточка", a.card)
+            Triple("background", "Фон", if (paletteMode == MainActivity.PALETTE_CUSTOM)
+                p.getInt("customBase_background", a.bg) else p.getInt("source_background", a.bg)),
+            Triple("surface", "Карточка", p.getInt("source_surface", a.card))
         ).forEach { (key, lbl, initialCol) ->
             ColorChip(
                 a = a,
@@ -2096,8 +1264,15 @@ private fun ThemeControlsSection(
                         onColor = { c ->
                             if (a.getPaletteMode(p) != MainActivity.PALETTE_CUSTOM) a.enterCustomPaletteMode()
                             val ed = p.edit().putInt(key, c).putInt("customBase_$key", c)
-                            if (key == "background" && a.getBgStyle(p) != MainActivity.BG_GRADIENT) {
-                                ed.putInt("background2", c).putInt("customBase_background2", c)
+                            if (key == "background") {
+                                if (a.getBgStyle(p) == MainActivity.BG_GRADIENT) {
+                                    a.loadGradientStops(p)?.let { stops ->
+                                        stops[0] = c
+                                        ed.putString("gradientStops", JSONArray(stops.toList()).toString())
+                                    }
+                                } else {
+                                    ed.putInt("background2", c).putInt("customBase_background2", c)
+                                }
                             }
                             ed.apply()
                         },
@@ -2156,13 +1331,15 @@ private fun BackgroundControlsSection(
     onOpenColorPicker: (ColorPickerRequest) -> Unit,
     onChanged: () -> Unit
 ) {
+    LocalExternalRevision.current
+    val scheme = MaterialTheme.colorScheme
     val bgStyle = a.getBgStyle(p)
 
     Text(
         text = "Стиль фона",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = scheme.onSurface
     )
     MaterialSegmentedChoices(
         options = listOf("В тон", "Градиент", "Мягкий", "Чистый"),
@@ -2178,7 +1355,7 @@ private fun BackgroundControlsSection(
 
     if (bgStyle == MainActivity.BG_GRADIENT) {
         val currentStops = a.loadGradientStops(p)
-        val activeStops = if (currentStops != null && currentStops.size >= 2) currentStops else a.bgGradientColors
+        val activeStops = scheduleBackgroundColors(a, applySaturation = false)
         val curDeg = a.getGradientDegrees(p)
 
         val gearRot = remember { Animatable(0f) }
@@ -2229,16 +1406,15 @@ private fun BackgroundControlsSection(
                 Text(
                     text = "Цвета градиента",
                     fontSize = 16.sp,
-                    color = Color(UiPreferences.readable(a.ink,a.bg,4.5)),
+                    color = scheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(a.card))
+                        .background(scheme.surfaceVariant)
                         .let { m ->
-                            val b = cardBorder(a)
-                            if (b != null) m.border(b, RoundedCornerShape(14.dp)) else m
+                            m.border(1.dp, scheme.outlineVariant, RoundedCornerShape(14.dp))
                         }
                         .javaRippleClick(
                             a = a,
@@ -2254,7 +1430,7 @@ private fun BackgroundControlsSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     HeaderGlyphGear(
-                        accent = a.accent,
+                        accent = scheme.primary.toArgb(),
                         strokeWidth = 1.9f,
                         outerR = 10f,
                         innerR = 7.6f,
@@ -2273,7 +1449,7 @@ private fun BackgroundControlsSection(
                         text = "$curDeg°",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(a.accent),
+                        color = scheme.primary,
                         maxLines = 1
                     )
                 }
@@ -2323,10 +1499,9 @@ private fun BackgroundControlsSection(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(a.card))
+                            .background(scheme.surfaceVariant)
                             .let { m ->
-                                val b = cardBorder(a)
-                                if (b != null) m.border(b, RoundedCornerShape(16.dp)) else m
+                                m.border(1.dp, scheme.outlineVariant, RoundedCornerShape(16.dp))
                             }
                             .javaRippleClick(a = a, cornerRadiusDp = 16) {
                                 val last = activeStops.last()
@@ -2343,7 +1518,7 @@ private fun BackgroundControlsSection(
                             text = "+ Цвет",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(a.accent),
+                            color = scheme.primary,
                             maxLines = 1
                         )
                     }
@@ -2353,10 +1528,9 @@ private fun BackgroundControlsSection(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(a.card))
+                            .background(scheme.surfaceVariant)
                             .let { m ->
-                                val b = cardBorder(a)
-                                if (b != null) m.border(b, RoundedCornerShape(16.dp)) else m
+                                m.border(1.dp, scheme.outlineVariant, RoundedCornerShape(16.dp))
                             }
                             .javaRippleClick(a = a, cornerRadiusDp = 16) {
                                 a.saveGradientStops(p, null)
@@ -2369,7 +1543,7 @@ private fun BackgroundControlsSection(
                         Text(
                             text = "Сброс",
                             fontSize = 13.sp,
-                            color = Color(UiPreferences.readable(a.muted,a.bg,4.5)),
+                            color = scheme.onSurfaceVariant,
                             maxLines = 1
                         )
                     }
@@ -2378,34 +1552,16 @@ private fun BackgroundControlsSection(
         }
     }
 
-    Text(
-        text = "Яркость и контраст",
-        fontSize = 18.sp,
-        fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
-    )
-    SliderCardRow(
-        a = a,
-        title = "Яркость фона",
-        previewKey = "bgBrightness",
-        value = p.getInt("bgBrightness", 50),
-        onLiveChange = { valPct ->
-            p.edit().putInt("bgBrightness", valPct).apply()
-            onChanged()
-        },
-        onDone = { Widget.refresh(a) }
-    )
-    SliderCardRow(
-        a = a,
-        title = "Контраст",
-        previewKey = "themeContrast",
-        value = p.getInt("themeContrast", 50),
-        onLiveChange = { valPct ->
-            p.edit().putInt("themeContrast", valPct).apply()
-            onChanged()
-        },
-        onDone = { Widget.refresh(a) }
-    )
+    if (bgStyle != MainActivity.BG_PURE) {
+        SliderCardRow(a, "Насыщенность фона", "backgroundSaturation", p.getInt("backgroundSaturation", 100),
+            onLiveChange = { p.edit().putInt("backgroundSaturation", it).apply(); onChanged() },
+            onDone = { Widget.refresh(a) })
+    }
+    if (JuiceDesign.mode(a) == 0 || bgStyle == MainActivity.BG_GRADIENT) {
+        SliderCardRow(a, "Прозрачность карточек", "cardTransparency", p.getInt("cardTransparency", 15),
+            onLiveChange = { p.edit().putInt("cardTransparency", it).apply(); onChanged() },
+            onDone = null)
+    }
 }
 
 @Composable
@@ -2415,52 +1571,34 @@ private fun LessonControlsSection(
     onOpenColorPicker: (ColorPickerRequest) -> Unit,
     onChanged: () -> Unit
 ) {
+    LocalExternalRevision.current
+    val scheme = MaterialTheme.colorScheme
     val hlPractice = p.getBoolean("highlightPractice", true)
     val hlCredit = p.getBoolean("highlightCredit", true)
 
-    @Composable fun Choice(label: String, key: String, items: List<String>, default: Int = 0) {
-        Text(label, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp)
-        MaterialSegmentedChoices(options = items, selectedIndex = p.getInt(key, default).coerceIn(items.indices),
-            onSelect = { p.edit().putInt(key, it).apply(); onChanged() })
+    Text("Стартовый экран", fontSize = 14.sp)
+    MaterialSegmentedChoices(listOf("День", "Неделя"), if (p.getBoolean("startWeek", false)) 1 else 0) {
+        p.edit().putBoolean("startWeek", it == 1).apply()
+        onChanged()
     }
-    @Composable fun Toggle(label: String, key: String, default: Boolean) {
-        val enabled = p.getBoolean(key, default)
-        Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-            .clickable { p.edit().putBoolean(key, !enabled).apply(); onChanged() },
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(label, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Switch(checked = enabled, onCheckedChange = { p.edit().putBoolean(key, it).apply(); onChanged() },
-                colors = SwitchDefaults.colors(checkedTrackColor = Color(a.accent),
-                    checkedThumbColor = Color(UiPreferences.readable(a.contrast(a.accent),a.accent,4.5)),
-                    uncheckedBorderColor = Color(UiPreferences.readable(a.muted,a.bg,4.5))))
-        }
-    }
-    Text("Стартовый экран", color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp)
-    MaterialSegmentedChoices(options = listOf("День", "Неделя"), selectedIndex = if(p.getBoolean("startWeek",false)) 1 else 0,
-        onSelect = { p.edit().putBoolean("startWeek", it == 1).apply(); onChanged() })
-    Choice("Плотность карточек", "cardDensity", listOf("Компактно", "Обычно", "Крупно"), 1)
-    Choice("Прошедшие пары", "pastLessons", listOf("Обычные", "Приглушать", "Скрывать"))
-    Toggle("Обратный отсчёт", "lessonCountdown", false)
-    Toggle("Показывать преподавателя", "showTeacher", true)
-    Toggle("Показывать тип занятия", "showLessonType", true)
-    androidx.compose.material3.HorizontalDivider(color = Color(UiPreferences.readable(a.muted,a.bg,4.5)).copy(alpha = .18f))
-    Text("Анимации и уведомления", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
-    Choice("Анимации", "motionLevel", listOf("Плавные", "Быстрые", "Минимум"))
-    Toggle("Тактильный отклик", "haptics", false)
-    Toggle("Не беспокоить ночью (22:00–07:00)", "quietHours", false)
-    Spacer(Modifier.height(8.dp))
-    JuiceDesign.LiveIndicatorSettings(a, p, onChanged)
-    Spacer(Modifier.height(6.dp))
+    SettingsChoice(a, "Плотность карточек", "cardDensity", densityLabels, 1, onChanged)
+    SettingsChoice(a, "Прошедшие пары", "pastLessons", listOf("Обычные", "Приглушать", "Скрывать"), onChanged = onChanged)
+    SettingsToggle(a, "Показывать преподавателя", "showTeacher", true, onChanged)
+    SettingsToggle(a, "Показывать тип занятия", "showLessonType", true, onChanged)
+    SettingsToggle(a, "Обратный отсчёт", "lessonCountdown", false, onChanged)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    LiveIndicatorControls(a, onOpenColorPicker, onChanged)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Text(
         text = "Выделение пар",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = scheme.onSurface
     )
     Text(
         text = "Раздельные цвета и настройки для практик и зачётов.",
         fontSize = 13.sp,
-        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
+        color = scheme.onSurfaceVariant
     )
 
     Row(
@@ -2574,85 +1712,9 @@ private fun LessonControlsSection(
         }
     }
 
-    Text(
-        text = "Начертание текста",
-        fontSize = 18.sp,
-        fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
-    )
-    val clear = p.getBoolean("fontClear", false)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        listOf(false to "Мягкое", true to "Чёткое").forEach { (choice, label) ->
-            val sel = clear == choice
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(if (sel) a.accent else a.card))
-                    .let { mod ->
-                        val b = if (!sel) cardBorder(a) else null
-                        if (b != null) mod.border(b, RoundedCornerShape(16.dp)) else mod
-                    }
-                    .javaRippleClick(
-                        a = a,
-                        cornerRadiusDp = 16,
-                        selected = sel,
-                        contentDesc = "$label${if (sel) ", выбрано" else ""}"
-                    ) {
-                        p.edit().putBoolean("fontClear", choice).apply()
-                        onChanged()
-                    }
-                    .padding(horizontal = 8.dp, vertical = 14.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 15.sp,
-                    fontWeight = if (choice) FontWeight.Medium else FontWeight.Normal,
-                    color = Color(if (sel) a.contrast(a.accent) else a.ink),
-                    maxLines = 1
-                )
-            }
-        }
-    }
 }
 
-@Composable
-private fun SettingsLayoutAndAppSection(
-    a: MainActivity,
-    layoutMode: Int,
-    onSelectLayout: (Int) -> Unit
-) {
-    JuiceDesign.Settings(a, LocalExternalRevision.current)
-    Spacer(Modifier.height(8.dp))
-    Text(
-        text = "Вид настроек",
-        fontSize = 18.sp,
-        fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
-    )
-    MaterialSegmentedChoices(
-        options = listOf("Один экран", "2 вкладки"),
-        selectedIndex = layoutMode,
-        onSelect = onSelectLayout
-    )
 
-    Text(
-        text = "Приложение",
-        fontSize = 18.sp,
-        fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
-    )
-    ActionPillButton(label = AppUpdate.label(a)) { AppUpdate.action(a) }
-    Text(
-        text = AppUpdate.info(a),
-        fontSize = 13.sp,
-        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
-    )
-}
 
 @Composable
 private fun PaletteItem(
@@ -2725,7 +1787,7 @@ private fun PaletteItem(
             text = shortLabel,
             fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-            color = Color(if (selected) a.accent else a.muted),
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -2742,14 +1804,12 @@ private fun ColorChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(a.card))
-            .let { m ->
-                val b = cardBorder(a)
-                if (b != null) m.border(b, RoundedCornerShape(16.dp)) else m
-            }
+            .background(scheme.surfaceVariant)
+            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(16.dp))
             .javaRippleClick(a = a, cornerRadiusDp = 16, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2771,7 +1831,7 @@ private fun ColorChip(
         Text(
             text = label,
             fontSize = 13.sp,
-            color = Color(a.ink),
+            color = scheme.onSurface,
             maxLines = 1
         )
     }
@@ -2785,9 +1845,10 @@ private fun CheckActionPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val press = rememberPressFeedback(a)
     FilterChip(
         selected = selected,
-        onClick = onClick,
+        onClick = { press(); onClick() },
         label = { Text(label, maxLines = 1) },
         modifier = modifier
     )
@@ -2828,6 +1889,7 @@ private fun SliderCardRow(
     onLiveChange: (Int) -> Unit,
     onDone: (() -> Unit)?
 ) {
+    val scheme = MaterialTheme.colorScheme
     val preview = LocalSettingsPreview.current
     var localValue by remember(previewKey) { mutableIntStateOf(value) }
     var dragging by remember(previewKey) { mutableStateOf(false) }
@@ -2836,11 +1898,8 @@ private fun SliderCardRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(a.card))
-            .let { m ->
-                val b = cardBorder(a)
-                if (b != null) m.border(b, RoundedCornerShape(18.dp)) else m
-            }
+            .background(scheme.surfaceVariant)
+            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(18.dp))
             .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 10.dp)
     ) {
         Row(
@@ -2850,22 +1909,22 @@ private fun SliderCardRow(
             Text(
                 text = title,
                 fontSize = 14.sp,
-                color = Color(a.ink),
+                color = scheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 text = "$localValue%",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(a.accent)
+                color = scheme.primary
             )
         }
         Spacer(Modifier.height(6.dp))
         JavaSeekBar(
             value = localValue,
             max = 100,
-            accentColor = a.accent,
-            trackColor = a.tone(a.card, a.ink, 0.25f),
+            accentColor = scheme.primary.toArgb(),
+            trackColor = scheme.outlineVariant.toArgb(),
             onValueChange = { next ->
                 dragging = true
                 localValue = next
@@ -2891,6 +1950,7 @@ private fun ColorPickerDialog(
     onLiveUpdated: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     val initHsv = remember(request) {
         FloatArray(3).also { android.graphics.Color.colorToHSV(request.initialColor, it) }
     }
@@ -2922,9 +1982,9 @@ private fun ColorPickerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            color = Color(a.bg),
+            color = scheme.background,
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color(a.tone(a.bg, a.ink, 0.16f))),
+            border = BorderStroke(1.dp, scheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
@@ -2939,7 +1999,7 @@ private fun ColorPickerDialog(
                     text = request.title,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(a.ink)
+                    color = scheme.onSurface
                 )
                 Spacer(Modifier.height(12.dp))
 
@@ -2949,7 +2009,7 @@ private fun ColorPickerDialog(
                         .height(44.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color(currentColor))
-                        .border(1.dp, Color(a.tone(a.bg, a.ink, 0.18f)), RoundedCornerShape(12.dp))
+                        .border(1.dp, scheme.outlineVariant, RoundedCornerShape(12.dp))
                 )
                 Spacer(Modifier.height(10.dp))
 
@@ -2957,7 +2017,7 @@ private fun ColorPickerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(a.card))
+                        .background(scheme.surfaceVariant)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
                     BasicTextField(
@@ -2976,8 +2036,8 @@ private fun ColorPickerDialog(
                             }
                         },
                         singleLine = true,
-                        textStyle = TextStyle(fontSize = 15.sp, color = Color(a.ink)),
-                        cursorBrush = SolidColor(Color(a.accent)),
+                        textStyle = TextStyle(fontSize = 15.sp, color = scheme.onSurface),
+                        cursorBrush = SolidColor(scheme.primary),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -3103,7 +2163,7 @@ private fun ColorPickerDialog(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(a.card))
+                                .background(scheme.surfaceVariant)
                                 .javaRippleClick(a = a, cornerRadiusDp = 14) {
                                     request.onNeutralReset.invoke()
                                     onDismiss()
@@ -3111,14 +2171,14 @@ private fun ColorPickerDialog(
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(text = "Убрать / Сброс", fontSize = 14.sp, color = Color(a.ink))
+                            Text(text = "Убрать / Сброс", fontSize = 14.sp, color = scheme.onSurface)
                         }
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(a.accent))
+                            .background(scheme.primary)
                             .javaRippleClick(a = a, cornerRadiusDp = 14, selected = true) {
                                 commitAndClose()
                             }
@@ -3129,7 +2189,7 @@ private fun ColorPickerDialog(
                             text = "Готово",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(a.contrast(a.accent))
+                            color = scheme.onPrimary
                         )
                     }
                 }
@@ -3145,7 +2205,8 @@ private fun GradientAngleDialog(
     onAngleChanged: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val cols = remember(a.bgGradientColors, a.bg, a.bg2) {
+    val scheme = MaterialTheme.colorScheme
+    val cols = remember(a.bgGradientColors) {
         if (a.bgGradientColors != null && a.bgGradientColors.size >= 2) {
             a.bgGradientColors.map { Color(it) }
         } else {
@@ -3196,9 +2257,9 @@ private fun GradientAngleDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            color = Color(a.bg),
+            color = scheme.background,
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, Color(a.tone(a.bg, a.ink, 0.16f))),
+            border = BorderStroke(1.dp, scheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
@@ -3217,20 +2278,20 @@ private fun GradientAngleDialog(
                         text = "Направление градиента",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(a.ink),
+                        color = scheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(a.accent))
+                            .background(scheme.primary)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "$curDeg°",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(a.contrast(a.accent))
+                            color = scheme.onPrimary
                         )
                     }
                 }
@@ -3269,7 +2330,7 @@ private fun GradientAngleDialog(
                             text = "${a.gradientDirectionName(curDeg)} · $curDeg°",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(a.ink)
+                            color = scheme.onSurface
                         )
                     }
                 }
@@ -3278,7 +2339,7 @@ private fun GradientAngleDialog(
                 Text(
                     text = "Пресеты направления",
                     fontSize = 13.sp,
-                    color = Color(a.muted)
+                    color = scheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(6.dp))
 
@@ -3319,7 +2380,7 @@ private fun GradientAngleDialog(
                 Text(
                     text = "Произвольный выбор угла (0°–360°)",
                     fontSize = 13.sp,
-                    color = Color(a.muted)
+                    color = scheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(6.dp))
 
@@ -3422,7 +2483,7 @@ private fun GradientAngleDialog(
                     drawLine(shadowColor, Offset(ax, ay), Offset(hx1, hy1), shadowStroke, StrokeCap.Round)
                     drawLine(shadowColor, Offset(ax, ay), Offset(hx2, hy2), shadowStroke, StrokeCap.Round)
 
-                    val arrowColor = Color(a.accent)
+                    val arrowColor = scheme.primary
                     val arrowStroke = 2.5.dp.toPx()
                     drawLine(arrowColor, Offset(bx, by), Offset(ax, ay), arrowStroke, StrokeCap.Round)
                     drawLine(arrowColor, Offset(ax, ay), Offset(hx1, hy1), arrowStroke, StrokeCap.Round)
@@ -3432,9 +2493,9 @@ private fun GradientAngleDialog(
                     val kx = cx + ux * ringR
                     val ky = cy + uy * ringR
                     val knobR = 9.dp.toPx()
-                    drawCircle(Color(a.accent), radius = knobR, center = Offset(kx, ky))
+                    drawCircle(scheme.primary, radius = knobR, center = Offset(kx, ky))
                     drawCircle(
-                        color = Color(a.contrast(a.accent)),
+                        color = scheme.onPrimary,
                         radius = knobR,
                         center = Offset(kx, ky),
                         style = Stroke(width = 2.dp.toPx())
@@ -3447,8 +2508,8 @@ private fun GradientAngleDialog(
                 JavaSeekBar(
                     value = curDeg,
                     max = 360,
-                    accentColor = a.accent,
-                    trackColor = a.tone(a.card, a.ink, 0.25f),
+                    accentColor = scheme.primary.toArgb(),
+                    trackColor = scheme.outlineVariant.toArgb(),
                     onValueChange = { deg ->
                         scope.launch { angleAnim.stop() }
                         applyAngle(deg)
@@ -3463,18 +2524,18 @@ private fun GradientAngleDialog(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(a.card))
+                            .background(scheme.surfaceVariant)
                             .javaRippleClick(a = a, cornerRadiusDp = 14) { animateToAngle(135) }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "Сброс (135°)", fontSize = 14.sp, color = Color(a.ink))
+                        Text(text = "Сброс (135°)", fontSize = 14.sp, color = scheme.onSurface)
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(a.accent))
+                            .background(scheme.primary)
                             .javaRippleClick(a = a, cornerRadiusDp = 14, selected = true) { commitAndClose() }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
@@ -3483,7 +2544,7 @@ private fun GradientAngleDialog(
                             text = "Готово",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(a.contrast(a.accent))
+                            color = scheme.onPrimary
                         )
                     }
                 }

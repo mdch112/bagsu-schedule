@@ -334,6 +334,7 @@ class MainActivity : MainActivityState() {
 
     private fun renderCompose() {
         ensureWindowHost()
+        ThemeLoader.applySystemBars(this)
         pendingPageAnim = 0
         val root = (0 until pageHost.childCount).map { pageHost.getChildAt(it) }
             .firstOrNull { it is androidx.compose.ui.platform.ComposeView && it.tag == "compose_root" }
@@ -570,6 +571,7 @@ class MainActivity : MainActivityState() {
     internal fun returnToSchedule() {
         if (editing) {
             editing = false
+            changesPage = false
             savedAppearanceScrollY = 0
             pendingPageAnim = -1
             Widget.refresh(this)
