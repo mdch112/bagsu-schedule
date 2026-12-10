@@ -12,8 +12,11 @@ internal object LessonChanges {
     private fun clean(s: String) = s.replace(Regex("[\\s\\u00a0]+"), " ").trim()
     private fun canonical(s: String) = clean(s).lowercase(Locale.ROOT).replace('ё','е')
         .replace(Regex("\\s*\\.\\s*"), ".").trimEnd('.')
-    private fun cleanRoom(s: String) = s.replace(Regex("[\\s\\u00a0.]"), "").uppercase(Locale.ROOT)
-        .replace('C','Ц').replace('С','Ц').replace('A','А').replace('B','В')
+    private fun cleanRoom(s: String): String {
+        if (s.trim().matches(Regex("(?iu)спорт\\s*з(?:ал)?\\.?"))) return "Спортзал"
+        return s.replace(Regex("[\\s\\u00a0.]"), "").uppercase(Locale.ROOT)
+            .replace('C','Ц').replace('С','Ц').replace('A','А').replace('B','В')
+    }
 
     fun normalize(input: JSONObject): JSONObject {
         var title = clean(input.optString("title"))
@@ -23,7 +26,10 @@ internal object LessonChanges {
         if (room.isEmpty() || type.isEmpty()) {
             val parsed = RoomParser.extract(title, "")
             val tail = typeTail.find(parsed.text)
-            if (parsed.room != null && tail != null) {
+            if (parsed.room == "Спортзал" && room.isEmpty() && tail == null) {
+                room = parsed.room
+                title = parsed.text
+            } else if (parsed.room != null && tail != null) {
                 if (room.isEmpty()) room = parsed.room
                 if (type.isEmpty()) type = tail.groupValues[1]
                 title = parsed.text.substring(0,tail.range.first).trim()

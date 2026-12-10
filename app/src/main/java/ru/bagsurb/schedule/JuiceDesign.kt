@@ -204,6 +204,8 @@ internal object JuiceDesign {
                     }
                     val displayDate=dateAt(base,pager.currentPage-5000,weekly)
                     val monday=displayDate.minusDays((displayDate.dayOfWeek.value-1).toLong())
+                    var weekPicked by remember(pager.currentPage){mutableStateOf(displayDate)}
+                    var weekScrollRequest by remember(pager.currentPage){mutableIntStateOf(0)}
                 Row(Modifier.fillMaxWidth().then(horizontal),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("БАГСУ  /  ОГБ-21-3",fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=pal.muted)
@@ -246,20 +248,29 @@ internal object JuiceDesign {
                             Icon(Icons.Default.ChevronRight,"Следующий период",tint=pal.ink)
                         }
                     }
-                    if(!weekly) Box(Modifier.fillMaxWidth().then(horizontal)) { DayStrip(mode,pal,monday,displayDate){d->
-                        scope.launch{
-                            val shift=d.dayOfWeek.value-displayDate.dayOfWeek.value
-                            pager.animateScrollToPage((pager.currentPage+shift).coerceIn(0,10000))
+                    Box(Modifier.fillMaxWidth().then(horizontal)) {
+                        DayStrip(mode,pal,monday,if(weekly) weekPicked else displayDate){d->
+                            if(weekly) {
+                                weekPicked=d
+                                selected=d
+                                a.day=d
+                                weekScrollRequest++
+                            } else {
+                                scope.launch{
+                                    val shift=d.dayOfWeek.value-displayDate.dayOfWeek.value
+                                    pager.animateScrollToPage((pager.currentPage+shift).coerceIn(0,10000))
+                                }
+                            }
                         }
-                    }
                     }
                     Spacer(Modifier.height(8.dp))
                     HorizontalPager(state=pager,modifier=Modifier.weight(1f).fillMaxWidth(),beyondViewportPageCount=1){page->
                         val d=dateAt(base,page-5000,weekly)
                         Box(Modifier.fillMaxSize().then(horizontal)) {
-                            DayPage(a,mode,pal,d,weekly,now,revision,{picked->
-                                if(page==pager.settledPage){selected=picked;a.day=picked}
-                            },{detail=it})
+                            DayPage(a,mode,pal,d,weekly,now,revision,
+                                if(page==pager.currentPage && weekly) weekPicked else d,
+                                if(page==pager.currentPage && weekly) weekScrollRequest else 0,
+                                {detail=it})
                         }
                     }
                 }
@@ -332,22 +343,20 @@ internal object JuiceDesign {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable private fun DayPage(a:MainActivity,mode:Int,pal:Palette,d:LocalDate,weekly:Boolean,now:ZonedDateTime,revision:Int,
-                                    select:(LocalDate)->Unit,detail:(Lesson)->Unit) {
+                                    picked:LocalDate,scrollRequest:Int,detail:(Lesson)->Unit) {
         val monday=d.minusDays((d.dayOfWeek.value-1).toLong())
         val days=if(weekly)(0..5).map{monday.plusDays(it.toLong())} else listOf(d)
         val scroll=rememberScrollState()
         val offsets=remember(d,weekly){mutableStateListOf(*Array(days.size){0})}
-        val scope=rememberCoroutineScope()
-        var picked by remember(d){mutableStateOf(d)}
+        LaunchedEffect(picked,scrollRequest) {
+            if(weekly && scrollRequest>0) {
+                val index=days.indexOf(picked)
+                if(index>=0) scroll.animateScrollTo(offsets[index].coerceAtLeast(0))
+            }
+        }
         val snapshot=Data.prefs(a).getString("data","{}")
         val data=remember(d,weekly,snapshot,revision){days.map{lessons(a,it)}}
         Column(Modifier.fillMaxSize()){
-            if(weekly) {
-                DayStrip(mode,pal,monday,picked){day->
-                    picked=day;select(day);scope.launch{scroll.animateScrollTo(offsets[days.indexOf(day)].coerceAtLeast(0))}
-                }
-                Spacer(Modifier.height(8.dp))
-            }
             val pullState=rememberPullToRefreshState()
             PullToRefreshBox(isRefreshing=a.busy,onRefresh={a.sync()},state=pullState,
                 indicator={

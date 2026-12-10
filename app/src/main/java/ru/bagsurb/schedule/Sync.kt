@@ -584,10 +584,28 @@ object Sync {
                 } catch (_: Exception) {
                 }
             }
+            dates.sort()
+            if (dates.size > dayCount) {
+                // Prefer dates printed in the timetable's left columns, not approval dates in the header.
+                val tableDates = LinkedHashSet<LocalDate>()
+                val pattern = Regex("(\\d{2})\\.(\\d{2})\\.(20\\d{2})")
+                for (y in yValues) {
+                    if (y < header - 2f || y > pairY.last() + 40f) continue
+                    val text = line(glyphs, 0f, left, y).replace(Regex("(?<=\\d)\\s+(?=[\\d.])|(?<=\\.)\\s+(?=\\d)"), "")
+                    for (match in pattern.findAll(text)) {
+                        runCatching { LocalDate.of(match.groupValues[3].toInt(), match.groupValues[2].toInt(), match.groupValues[1].toInt()) }
+                            .getOrNull()?.let { tableDates.add(it) }
+                    }
+                }
+                if (tableDates.size == dayCount) {
+                    dates.clear()
+                    dates.addAll(tableDates.sorted())
+                }
+            }
             if (dates.size != dayCount) {
+                // Ambiguous PDFs must not overwrite previously confirmed lessons.
                 throw IOException("Строк пар: ${pairY.size}, дней: $dayCount, дат: ${dates.size}")
             }
-            dates.sort()
 
             val temp = JSONObject()
             var valid = true

@@ -26,6 +26,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.annotation.RequiresApi
 import java.time.LocalDate
 import java.util.Arrays
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.IntConsumer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -56,6 +58,22 @@ class MainActivity : MainActivityState() {
         const val HL_BORDER = 1
         const val HL_FILL = 2
         const val BAGSU_INDEX = 6
+        private val syncRunning = AtomicBoolean(false)
+        private val syncExecutor = Executors.newSingleThreadExecutor()
+
+        private fun runScheduleSync(context: Context) {
+            syncExecutor.execute {
+                try {
+                    Sync.run(context)
+                    Widget.refresh(context)
+                } catch (error: Exception) {
+                    SyncStatus.record(context, error)
+                } finally {
+                    syncRunning.set(false)
+                    Data.prefs(context).edit().putLong("syncFinished", System.nanoTime()).apply()
+                }
+            }
+        }
 
         @JvmStatic
         fun studyDay(date: LocalDate): LocalDate = ScheduleDates.studyDay(date)
@@ -218,6 +236,25 @@ class MainActivity : MainActivityState() {
         super.onSaveInstanceState(outState)
     }
 
+    private val scheduleListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key in setOf("data", "history", "status", "lastCheck", "unread", "syncFinished")) {
+            busy = syncRunning.get()
+            ComposeUi.bumpRevision()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Data.prefs(this).registerOnSharedPreferenceChangeListener(scheduleListener)
+        busy = syncRunning.get()
+        ComposeUi.bumpRevision()
+    }
+
+    override fun onStop() {
+        Data.prefs(this).unregisterOnSharedPreferenceChangeListener(scheduleListener)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         val oldBg = bg
@@ -261,22 +298,10 @@ class MainActivity : MainActivityState() {
     }
 
     fun sync() {
-        if (busy) return
+        if (!syncRunning.compareAndSet(false, true)) return
         busy = true
         show()
-        Thread {
-            try {
-                Sync.run(this)
-                Widget.refresh(this)
-            } catch (error: Exception) {
-                SyncStatus.record(this, error)
-            } finally {
-                runOnUiThread {
-                    busy = false
-                    if (!isFinishing && !isDestroyed) show()
-                }
-            }
-        }.start()
+        runScheduleSync(applicationContext)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
