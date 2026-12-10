@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -103,7 +104,7 @@ internal object JuiceDesign {
     private fun editorial(mode: Int) = mode == 2 || mode == 5
     private fun contrast(c: Color): Color = if (c.luminance() > .179f) Color(0xff111111) else Color.White
     private fun ratio(x: Color,y: Color): Float = (max(x.luminance(),y.luminance())+.05f)/(min(x.luminance(),y.luminance())+.05f)
-    private fun visible(x: Color,bg: Color): Color = if (ratio(x,bg)>=4.5f) x else contrast(bg)
+    private fun visible(x: Color,bg: Color): Color = Color(UiPreferences.readable(x.toArgb(),bg.toArgb(),4.5))
 
     @Composable fun Settings(a: MainActivity, revision: Int) {
         var open by remember { mutableStateOf(false) }
@@ -120,7 +121,12 @@ internal object JuiceDesign {
         val p=a.getPreferences(0)
         var selected by remember(revision){mutableIntStateOf(mode(a,revision))}
         var ref by remember(revision){mutableStateOf(reference(a))}
-        AlertDialog(onDismissRequest=close,title={Text("Дизайн расписания")},text={
+        val dialogBg=Color(a.card or 0xff000000.toInt())
+        val dialogInk=visible(Color(a.ink),dialogBg)
+        val dialogAccent=visible(Color(a.accent),dialogBg)
+        AlertDialog(onDismissRequest=close,containerColor=dialogBg,titleContentColor=dialogInk,textContentColor=dialogInk,
+            modifier=Modifier.border(1.dp,dialogInk.copy(alpha=.18f),RoundedCornerShape(28.dp)),
+            title={Text("Дизайн расписания")},text={
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 for(pack in 0..1) {
                     Text("Макет Juice ${pack+1}",fontWeight=FontWeight.Bold)
@@ -146,7 +152,7 @@ internal object JuiceDesign {
         },confirmButton={TextButton(onClick={
             p.edit().putInt("juiceMode",selected).putBoolean("juiceReferenceColors",ref).apply()
             close();ComposeUi.bumpRevision()
-        }){Text("Применить")}},dismissButton={TextButton(onClick=close){Text("Отмена")}})
+        }){Text("Применить",color=dialogAccent)}},dismissButton={TextButton(onClick=close){Text("Отмена",color=dialogAccent)}})
     }
 
     private data class Lesson(val pair:Int,val title:String,val type:String,val teacher:String,val room:String,val time:String) {
@@ -284,9 +290,9 @@ internal object JuiceDesign {
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                val shape=RoundedCornerShape(18.dp)
+                val shape=RoundedCornerShape(20.dp)
                 Row(Modifier.fillMaxWidth().then(horizontal).clip(shape).background(pal.surface.copy(alpha=if(glass(mode)) .85f else 1f))
-                    .padding(horizontal=3.dp,vertical=2.dp),verticalAlignment=Alignment.CenterVertically){
+                    .padding(4.dp),verticalAlignment=Alignment.CenterVertically){
                     NavItem(a,"День",Icons.Default.Today,!weekly,pal,Modifier.weight(1f)){
                         if(weekly){weekly=false;a.week=false}
                     }
@@ -337,7 +343,7 @@ internal object JuiceDesign {
         val motion=UiPreferences.motion(a)
         val bg by animateColorAsState(if(active)pal.accent.copy(alpha=.16f) else Color.Transparent,tween(motion),label="navBg")
         val fg by animateColorAsState(if(active)visible(pal.accent,pal.surface) else visible(pal.ink,pal.surface),tween(motion),label="navFg")
-        Column(modifier.clip(RoundedCornerShape(14.dp)).background(bg).juicePress(a,click)
+        Column(modifier.clip(RoundedCornerShape(16.dp)).background(bg).juicePress(a,click)
             .defaultMinSize(minHeight=46.dp).padding(horizontal=2.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally,
             verticalArrangement=Arrangement.Center){
             Box {
@@ -388,8 +394,8 @@ internal object JuiceDesign {
                         PullToRefreshDefaults.Indicator(state=pullState,isRefreshing=false,
                             containerColor=pal.surface,color=pal.accent,modifier=Modifier.align(Alignment.TopCenter))
                     }
-                },modifier=Modifier.weight(1f).fillMaxWidth()){
-                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical=4.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+                },modifier=Modifier.weight(1f).fillMaxWidth().verticalFadingEdges(14.dp)){
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top=16.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
                     days.forEachIndexed{i,day->
                         Column(Modifier.fillMaxWidth().onGloballyPositioned{offsets[i]=it.positionInParent().y.roundToInt()},
                             verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -408,7 +414,7 @@ internal object JuiceDesign {
                         }
                     }
                     Text(if(a.busy)"Обновление…" else SyncStatus.display(a),
-                        color=pal.muted,fontSize=12.sp,modifier=Modifier.padding(bottom=12.dp))
+                        color=visible(pal.muted,pal.bg),fontSize=12.sp,modifier=Modifier.padding(bottom=16.dp))
                 }
             }
         }
@@ -591,6 +597,64 @@ internal object JuiceDesign {
         }
     }
 
+    @Composable fun FullPreview(a:MainActivity, revision:Int, modifier:Modifier=Modifier,
+        originalCard:@Composable (Int,String,String,String,String,String?)->Unit) {
+        val mode=mode(a,revision)
+        val pal=if(mode==6)palette(a,mode).copy(ref=false,bg=Color(a.bg),surface=Color(a.card),ink=Color(a.ink),muted=Color(a.muted),accent=Color(a.accent)) else palette(a,mode)
+        val p=a.getPreferences(0)
+        var weekly by remember { mutableStateOf(p.getBoolean("startWeek",false)) }
+        val today=MainActivity.studyDay(Data.today())
+        var selected by remember { mutableStateOf(today) }
+        val monday=today.minusDays((today.dayOfWeek.value-1).toLong())
+        val sample=listOf(
+            Lesson(1,"История управления","Лекция","Иванов И. И.","401Ц","08:30–10:00"),
+            Lesson(2,"Самоменеджмент","Практическое занятие","Петрова А. С.","407","10:10–11:40"),
+            Lesson(3,"Философия","Зачёт","Сидоров В. П.","413","12:30–14:00")
+        )
+        Box(modifier.background(pal.bg)) {
+            if(!pal.ref) androidx.compose.ui.viewinterop.AndroidView(factory={android.view.View(it)},update={it.background=a.backdrop()},modifier=Modifier.matchParentSize())
+            if(glass(mode)) Box(Modifier.matchParentSize().drawBehind {
+                drawRect(Brush.radialGradient(listOf(pal.accent.copy(alpha=.22f),Color.Transparent),center=Offset(size.width*.85f,size.height*.23f),radius=size.width*.75f))
+                drawRect(Brush.radialGradient(listOf(pal.alt.copy(alpha=.18f),Color.Transparent),center=Offset(size.width*.15f,size.height*.68f),radius=size.width*.8f))
+            })
+            Column(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Surface(color=pal.surface.copy(alpha=1f),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("БАГСУ / ОГБ-21-3",fontSize=12.sp,color=visible(pal.muted,pal.surface))
+                        Text(if(weekly)"Неделя" else cap(selected.format(weekday)),fontSize=30.sp,fontWeight=FontWeight.Bold,color=visible(pal.ink,pal.surface))
+                        Text(selected.format(shortDate),fontSize=14.sp,color=visible(pal.muted,pal.surface))
+                        Text("Демонстрационные занятия",fontSize=11.sp,color=visible(pal.muted,pal.surface))
+                    }
+                }
+                DayStrip(a,mode,pal,monday,selected){selected=it}
+                Column(Modifier.weight(1f).fillMaxWidth().verticalFadingEdges(14.dp).verticalScroll(rememberScrollState())
+                    .padding(vertical=16.dp),verticalArrangement=Arrangement.spacedBy((10*UiPreferences.density(a)).dp)) {
+                    sample.forEachIndexed { index, l ->
+                        val past=p.getInt("pastLessons",0)
+                        if(!weekly && index==0 && past==2) return@forEachIndexed
+                        val dim=!weekly && index==0 && past==1
+                        val timer=if(p.getBoolean("lessonCountdown",false)) when(index){1->"До конца: 35 мин";2->"До начала: 80 мин";else->""} else ""
+                        val state=when(index){0->"Завершена";1->"Сейчас";else->"Следующая"}
+                        Box(Modifier.fillMaxWidth().graphicsLayer{alpha=if(dim).55f else 1f}) {
+                            if(mode==6) originalCard(l.pair,l.title,l.type,l.teacher,l.room,timer.ifBlank{null})
+                            else Tile(a,mode,pal,l.copy(teacher=if(p.getBoolean("showTeacher",true))l.teacher else ""),
+                                hero=index==1&&!weekly&&!editorial(mode),state=state,progress=if(index==1).48f else null,countdown=timer){}
+                        }
+                    }
+                    Surface(color=pal.surface.copy(alpha=1f),shape=RoundedCornerShape(8.dp)) {
+                        Text("Обновлено: пример",modifier=Modifier.padding(6.dp),fontSize=12.sp,color=visible(pal.muted,pal.surface))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(pal.surface.copy(alpha=1f)).padding(4.dp)) {
+                    NavItem(a,"День",Icons.Default.Today,!weekly,pal,Modifier.weight(1f)){weekly=false}
+                    NavItem(a,"Неделя",Icons.Default.DateRange,weekly,pal,Modifier.weight(1f)){weekly=true}
+                    NavItem(a,"Изменения",Icons.Default.History,false,pal,Modifier.weight(1f)){}
+                    NavItem(a,"Настройки",Icons.Default.Settings,false,pal,Modifier.weight(1f)){}
+                }
+            }
+        }
+    }
+
     @Composable fun Preview(a:MainActivity,revision:Int,modifier:Modifier=Modifier,expanded:Boolean=false) {
         val mode=mode(a,revision);val pal=palette(a,mode)
         val samples=listOf(
@@ -604,9 +668,13 @@ internal object JuiceDesign {
         Column(Modifier.fillMaxWidth()
             .background(if(pal.ref)pal.bg else Color.Transparent).padding(if(expanded)16.dp else 8.dp),
             verticalArrangement=Arrangement.spacedBy(if(expanded)12.dp else 5.dp)) {
-            Text("БАГСУ / ОГБ-21-3",fontSize=11.sp,color=visible(pal.muted,pal.bg))
-            Text(cap(Data.date(Data.today())),fontSize=if(expanded)24.sp else 16.sp,fontWeight=FontWeight.Bold,color=visible(pal.ink,pal.bg))
-            Text("Juice ${if(mode<3)1 else 2} · ${names[mode]}",fontSize=11.sp,color=visible(pal.muted,pal.bg))
+            Surface(color=pal.surface.copy(alpha=1f),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()){
+                Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                    Text("БАГСУ / ОГБ-21-3",fontSize=11.sp,color=visible(pal.muted,pal.surface))
+                    Text(cap(Data.date(Data.today())),fontSize=if(expanded)24.sp else 16.sp,fontWeight=FontWeight.Bold,color=visible(pal.ink,pal.surface))
+                    Text("Juice ${if(mode<3)1 else 2} · ${names[mode]}",fontSize=11.sp,color=visible(pal.muted,pal.surface))
+                }
+            }
             samples.forEach { l ->
                 val h=highlight(a,pal,l)
                 val base=if(editorial(mode))pal.bg else pal.surface

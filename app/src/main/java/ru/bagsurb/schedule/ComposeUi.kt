@@ -73,6 +73,11 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -359,7 +364,7 @@ private fun Modifier.javaRippleClick(
         )
 }
 
-private fun Modifier.verticalFadingEdges(edgeHeight: Dp = 18.dp): Modifier =
+internal fun Modifier.verticalFadingEdges(edgeHeight: Dp = 18.dp): Modifier =
     this
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         .drawWithContent {
@@ -1286,7 +1291,7 @@ private fun ChangesScreen(a: MainActivity) {
             .background(Color.Transparent)
     ) {
         PullToRefreshBox(isRefreshing = a.busy, onRefresh = { a.sync() }, state = pullState,
-            modifier = Modifier.fillMaxSize().padding(top = insetTop + 60.dp),
+            modifier = Modifier.fillMaxSize().padding(top = insetTop + 60.dp).verticalFadingEdges(14.dp),
             indicator = {
                 if (pullState.distanceFraction > .02f && !a.busy) PullToRefreshDefaults.Indicator(
                     state = pullState, isRefreshing = false, containerColor = Color(a.card),
@@ -1298,9 +1303,9 @@ private fun ChangesScreen(a: MainActivity) {
                 .verticalScroll(scrollState)
                 .padding(
                     start = 20.dp + insetLeft,
-                    top = 10.dp,
+                    top = 18.dp,
                     end = 20.dp + insetRight,
-                    bottom = insetBottom + 28.dp
+                    bottom = insetBottom + 36.dp
                 )
         ) {
             Text(
@@ -1368,11 +1373,17 @@ private fun ChangesScreen(a: MainActivity) {
                                         if (detail.kind == "Изменено") {
                                             detail.fields.forEach { field ->
                                                 val name = when(field.label) { "Аудитория" -> "Ауд."; "Преподаватель" -> "Преп."; "Тип занятия" -> "Тип"; else -> field.label }
-                                                Text(name, fontSize = (12*scale).sp, color = Color(a.muted))
-                                                Text(field.before.ifBlank { "не указано" }, fontSize = (13*scale).sp,
-                                                    color = Color(a.muted), textDecoration = TextDecoration.LineThrough)
-                                                Text("→ " + field.after.ifBlank { "не указано" }, fontSize = (14*scale).sp,
-                                                    fontWeight = FontWeight.SemiBold, color = Color(a.ink))
+                                                val missing = if(field.label == "Аудитория") "не указана" else "не указано"
+                                                Text(buildAnnotatedString {
+                                                    withStyle(SpanStyle(color = Color(a.ink))) { append("$name: ") }
+                                                    withStyle(SpanStyle(color = Color(a.muted), textDecoration = TextDecoration.LineThrough)) {
+                                                        append(field.before.ifBlank { missing })
+                                                    }
+                                                    withStyle(SpanStyle(color = Color(a.muted))) { append(" → ") }
+                                                    withStyle(SpanStyle(color = Color(UiPreferences.readable(a.accent,a.card,4.5)), fontWeight = FontWeight.Bold)) {
+                                                        append(field.after.ifBlank { missing })
+                                                    }
+                                                }, fontSize = (13*scale).sp, lineHeight = (18*scale).sp)
                                             }
                                         } else {
                                             val summary = if (detail.kind == "Добавлено") detail.newSummary else detail.oldSummary
@@ -1393,8 +1404,6 @@ private fun ChangesScreen(a: MainActivity) {
         }
 
         }
-        FrostedHeaderAndBottomFade(a = a, insetTop = insetTop, insetBottom = insetBottom)
-
         FancyScrollbar(
             a = a,
             scrollState = scrollState,
@@ -1460,15 +1469,22 @@ private fun SettingsScreen(a: MainActivity) {
     val dark = a.isDarkTheme(p)
     if (fullPreview) {
         Dialog(onDismissRequest = { fullPreview = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().background(Color(a.bg))) {
-                androidx.compose.ui.viewinterop.AndroidView(factory = { android.view.View(it) },
-                    update = { it.background = a.backdrop() }, modifier = Modifier.fillMaxSize())
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
-                    TextButton(onClick = { fullPreview = false }) { Text("Закрыть", color = Color(UiPreferences.readable(a.accent,a.bg,4.5))) }
-                    SettingsPreviewBlock(a, p, Modifier.fillMaxWidth(), expanded = true)
-                    Spacer(Modifier.height(16.dp))
-                    Text("Демонстрационные занятия · текущие настройки", color = Color(UiPreferences.readable(a.muted,a.bg,4.5)))
+            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = true)) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .65f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { fullPreview = false }) {
+                Surface(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp),
+                    shape = RoundedCornerShape(24.dp), color = Color(a.card)) {
+                    Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Предпросмотр", color = Color(a.ink), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { fullPreview = false }, colors = ButtonDefaults.textButtonColors(
+                                contentColor = Color(UiPreferences.readable(a.accent,a.card,4.5)))) { Text("Закрыть") }
+                        }
+                        JuiceDesign.FullPreview(a, extRev, Modifier.weight(1f).fillMaxWidth()) { pair, title, type, teacher, room, countdown ->
+                            LessonCard(a, JSONObject().put("pair",pair).put("title",title).put("type",type)
+                                .put("teacher",teacher).put("room",room), countdown)
+                        }
+                    }
                 }
             }
         }
@@ -1480,7 +1496,7 @@ private fun SettingsScreen(a: MainActivity) {
             .background(Color.Transparent)
     ) {
         // settingsTopBox
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().background(Color(a.card))) {
             // settingsHeader
             Row(
                 modifier = Modifier
@@ -1540,28 +1556,16 @@ private fun SettingsScreen(a: MainActivity) {
                         text = if (hasUpdate) "Обновить" else "Версия",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(if (hasUpdate) a.contrast(a.accent) else a.accent)
+                        color = Color(if (hasUpdate) UiPreferences.readable(a.contrast(a.accent),a.accent,4.5) else UiPreferences.readable(a.accent,a.card,4.5))
                     )
                 }
             }
 
-            // Live Preview block
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Предпросмотр", modifier = Modifier.weight(1f), color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
-                TextButton(onClick = { fullPreview = true }) { Text("На весь экран") }
+                Text("Предпросмотр расписания", modifier = Modifier.weight(1f), color = Color(a.ink), fontSize = 13.sp)
+                TextButton(onClick = { fullPreview = true }, colors = ButtonDefaults.textButtonColors(
+                    contentColor = Color(UiPreferences.readable(a.accent,a.card,4.5)))) { Text("На весь экран") }
             }
-            SettingsPreviewBlock(
-                a = a,
-                p = p,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = 20.dp + insetLeft,
-                        top = 2.dp,
-                        end = 20.dp + insetRight,
-                        bottom = 6.dp
-                    )
-            )
 
             // settingsTabsSlot
             if (layoutMode == 1) {
@@ -1621,8 +1625,21 @@ private fun SettingsScreen(a: MainActivity) {
                             end = 20.dp + insetRight,
                             bottom = insetBottom + 24.dp
                         ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (mode == 0 || tab == 0) {
+                        var showMini by rememberSaveable { mutableStateOf(false) }
+                        Surface(color = Color(a.card), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Мини-предпросмотр", color = Color(a.ink), fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { showMini = !showMini }, colors = ButtonDefaults.textButtonColors(
+                                        contentColor = Color(UiPreferences.readable(a.accent,a.card,4.5)))) { Text(if(showMini) "Свернуть" else "Показать") }
+                                }
+                                if(showMini) SettingsPreviewBlock(a, p, Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
                     if ((mode == 0 || tab == 0) && JuiceDesign.mode(a, revRead) != 6 &&
                         p.getBoolean("juiceReferenceColors", true)) {
                         Surface(modifier = Modifier.fillMaxWidth(), color = Color(a.card),
@@ -1639,7 +1656,8 @@ private fun SettingsScreen(a: MainActivity) {
                     }
                     if (mode == 1) {
                         if (tab == 0) {
-                            BackgroundControlsSection(
+                            SettingsSection(a, "Фон") {
+BackgroundControlsSection(
                                 a = a,
                                 p = p,
                                 dark = dark,
@@ -1650,21 +1668,27 @@ private fun SettingsScreen(a: MainActivity) {
                                 onOpenColorPicker = { colorPickerRequest = it },
                                 onChanged = { refreshThemeAndUi() }
                             )
-                            ThemeControlsSection(
+                            }
+                            SettingsSection(a, "Тема и цвета") {
+ThemeControlsSection(
                                 a = a,
                                 p = p,
                                 dark = dark,
                                 onOpenColorPicker = { colorPickerRequest = it },
                                 onChanged = { refreshThemeAndUi() }
                             )
+                            }
                         } else {
-                            LessonControlsSection(
+                            SettingsSection(a, "Карточки и расписание") {
+LessonControlsSection(
                                 a = a,
                                 p = p,
                                 onOpenColorPicker = { colorPickerRequest = it },
                                 onChanged = { refreshThemeAndUi() }
                             )
-                            SettingsLayoutAndAppSection(
+                            }
+                            SettingsSection(a, "Приложение") {
+SettingsLayoutAndAppSection(
                                 a = a,
                                 layoutMode = layoutMode,
                                 onSelectLayout = { m ->
@@ -1676,16 +1700,20 @@ private fun SettingsScreen(a: MainActivity) {
                                     }
                                 }
                             )
+                            }
                         }
                     } else {
-                        ThemeControlsSection(
+                        SettingsSection(a, "Тема и цвета") {
+ThemeControlsSection(
                             a = a,
                             p = p,
                             dark = dark,
                             onOpenColorPicker = { colorPickerRequest = it },
                             onChanged = { refreshThemeAndUi() }
                         )
-                        BackgroundControlsSection(
+                            }
+                        SettingsSection(a, "Фон") {
+BackgroundControlsSection(
                             a = a,
                             p = p,
                             dark = dark,
@@ -1696,13 +1724,17 @@ private fun SettingsScreen(a: MainActivity) {
                             onOpenColorPicker = { colorPickerRequest = it },
                             onChanged = { refreshThemeAndUi() }
                         )
-                        LessonControlsSection(
+                            }
+                        SettingsSection(a, "Карточки и расписание") {
+LessonControlsSection(
                             a = a,
                             p = p,
                             onOpenColorPicker = { colorPickerRequest = it },
                             onChanged = { refreshThemeAndUi() }
                         )
-                        SettingsLayoutAndAppSection(
+                            }
+                        SettingsSection(a, "Приложение") {
+SettingsLayoutAndAppSection(
                             a = a,
                             layoutMode = layoutMode,
                             onSelectLayout = { m ->
@@ -1714,6 +1746,7 @@ private fun SettingsScreen(a: MainActivity) {
                                 }
                             }
                         )
+                            }
                     }
                     Spacer(Modifier.height(0.dp))
                 }
@@ -1753,6 +1786,18 @@ private fun SettingsScreen(a: MainActivity) {
                 refreshThemeAndUi()
             }
         )
+    }
+}
+
+@Composable
+private fun SettingsSection(a: MainActivity, title: String, content: @Composable () -> Unit) {
+    Surface(color = Color(a.bg or 0xff000000.toInt()), shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, Color(UiPreferences.readable(a.muted,a.bg,4.5)).copy(alpha = .16f)),
+        modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
+            content()
+        }
     }
 }
 
@@ -1799,10 +1844,10 @@ private fun SettingsPreviewBlock(
         return bgCol to b
     }
 
-    Column(modifier = modifier) {
-        Text("БАГСУ · ОГБ-21-3", fontSize = 11.sp, color = Color(UiPreferences.readable(a.muted,a.bg,4.5)))
+    Column(modifier = modifier.background(Color(a.card), RoundedCornerShape(12.dp)).padding(8.dp)) {
+        Text("БАГСУ · ОГБ-21-3", fontSize = 11.sp, color = Color(UiPreferences.readable(a.muted,a.card,4.5)))
         Text(Data.date(Data.today()), fontSize = if(expanded) 22.sp else 15.sp,
-            fontWeight = FontWeight.SemiBold, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
+            fontWeight = FontWeight.SemiBold, color = Color(UiPreferences.readable(a.ink,a.card,4.5)))
         Text(
             text = "Предпросмотр · ${a.currentThemeSummary()}",
             fontSize = 12.sp,
@@ -2366,7 +2411,6 @@ private fun LessonControlsSection(
     val hlPractice = p.getBoolean("highlightPractice", true)
     val hlCredit = p.getBoolean("highlightCredit", true)
 
-    Text("Расписание и отклик", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
     @Composable fun Choice(label: String, key: String, items: List<String>, default: Int = 0) {
         Text(label, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp)
         MaterialSegmentedChoices(options = items, selectedIndex = p.getInt(key, default).coerceIn(items.indices),
@@ -2374,8 +2418,14 @@ private fun LessonControlsSection(
     }
     @Composable fun Toggle(label: String, key: String, default: Boolean) {
         val enabled = p.getBoolean(key, default)
-        CheckActionPill(a = a, label = label, selected = enabled, modifier = Modifier.fillMaxWidth()) {
-            p.edit().putBoolean(key, !enabled).apply(); onChanged()
+        Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+            .clickable { p.edit().putBoolean(key, !enabled).apply(); onChanged() },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Switch(checked = enabled, onCheckedChange = { p.edit().putBoolean(key, it).apply(); onChanged() },
+                colors = SwitchDefaults.colors(checkedTrackColor = Color(a.accent),
+                    checkedThumbColor = Color(UiPreferences.readable(a.contrast(a.accent),a.accent,4.5)),
+                    uncheckedBorderColor = Color(UiPreferences.readable(a.muted,a.bg,4.5))))
         }
     }
     Text("Стартовый экран", color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp)
@@ -2386,6 +2436,8 @@ private fun LessonControlsSection(
     Toggle("Обратный отсчёт", "lessonCountdown", false)
     Toggle("Показывать преподавателя", "showTeacher", true)
     Toggle("Показывать тип занятия", "showLessonType", true)
+    androidx.compose.material3.HorizontalDivider(color = Color(UiPreferences.readable(a.muted,a.bg,4.5)).copy(alpha = .18f))
+    Text("Анимации и уведомления", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
     Choice("Анимации", "motionLevel", listOf("Плавные", "Быстрые", "Минимум"))
     Toggle("Тактильный отклик", "haptics", false)
     Toggle("Не беспокоить ночью (22:00–07:00)", "quietHours", false)
