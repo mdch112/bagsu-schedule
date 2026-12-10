@@ -1,6 +1,11 @@
 package ru.bagsurb.schedule
 
 import androidx.compose.material3.Card
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.window.Dialog
 
 import androidx.compose.material3.ButtonDefaults
 
@@ -129,7 +134,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
@@ -243,6 +247,34 @@ internal object ComposeUi {
         externalRevision.intValue++
     }
 
+    private enum class Screen { Schedule, Changes, Settings }
+
+    fun root(a: MainActivity): View = host(a, "compose_root") {
+        val revision = LocalExternalRevision.current
+        val screen = if (a.editing) Screen.Settings else if (a.changesPage) Screen.Changes else Screen.Schedule
+        val holder = rememberSaveableStateHolder()
+        val duration = when(a.getPreferences(0).getInt("motionLevel", 0)) { 1 -> 140; 2 -> 0; else -> 260 }
+        BackHandler(enabled = screen != Screen.Schedule) { a.returnToSchedule() }
+        AnimatedContent(targetState = screen, modifier = Modifier.fillMaxSize().clipToBounds(),
+            transitionSpec = {
+                val dir = if (targetState == Screen.Schedule) -1 else 1
+                (fadeIn(tween(duration, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { dir * it / 5 })
+                    .togetherWith(fadeOut(tween(duration)) +
+                        slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -dir * it / 5 })
+            }, label = "rootNavigation") { target ->
+            holder.SaveableStateProvider(target.name) {
+                when(target) {
+                    Screen.Schedule -> {
+                        if (JuiceDesign.mode(a, revision) == 6) ScheduleScreen(a) else JuiceDesign.Schedule(a, revision)
+                    }
+                    Screen.Changes -> ChangesScreen(a)
+                    Screen.Settings -> SettingsScreen(a)
+                }
+            }
+        }
+    }
+
     @JvmStatic
     fun schedule(a: MainActivity): View = host(a, "compose_schedule") {
         val revision = LocalExternalRevision.current
@@ -258,7 +290,7 @@ internal object ComposeUi {
     private fun host(a: MainActivity, viewTag: String, content: @Composable () -> Unit): ComposeView =
         ComposeView(a).apply {
             tag = viewTag
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 val extRev = externalRevision.intValue
                 val baseStyle = LocalTextStyle.current.copy(
@@ -652,8 +684,11 @@ private fun ScheduleScreen(a: MainActivity) {
     val insetRight = with(density) { a.insetRight.toDp() }
     val insetBottom = with(density) { a.insetBottom.toDp() }
 
-    var weekly by remember { mutableStateOf(a.week) }
+    var weekly by rememberSaveable { mutableStateOf(a.week) }
     var selected by remember { mutableStateOf(MainActivity.studyDay(a.day)) }
+    var clockTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while(true) { delay(15000); clockTick++ } }
+    val tick = clockTick
     val unread = Data.prefs(a).getInt("unread", 0)
     val updateAvail = AppUpdate.available(a)
 
@@ -812,7 +847,8 @@ private fun ScheduleScreen(a: MainActivity) {
             },
             label = "scheduleMode"
         ) { isWeekly ->
-            val base = remember(isWeekly) { selected }
+            val baseText = rememberSaveable(isWeekly) { selected.toString() }
+            val base = LocalDate.parse(baseText)
             val pager = rememberPagerState(initialPage = 5000) { 10001 }
             val scope = rememberCoroutineScope()
 
@@ -1026,8 +1062,11 @@ private fun SchedulePage(
                         } else {
                             for (j in 0 until arr.length()) {
                                 val o = arr.optJSONObject(j) ?: continue
-                                LessonCard(a, o)
-                                Spacer(Modifier.height(12.dp))
+                                val timing = UiPreferences.timing(d, o.optInt("pair"))
+                                val past = a.getPreferences(0).getInt("pastLessons", 0)
+                                if (!weekly && timing.first && past == 2) continue
+                                LessonCard(a, o, d, !weekly && timing.first && past == 1)
+                                Spacer(Modifier.height((12*UiPreferences.density(a)).dp))
                             }
                         }
                     }
@@ -1052,11 +1091,12 @@ private fun SchedulePage(
 }
 
 @Composable
-private fun LessonCard(a: MainActivity, o: JSONObject) {
+private fun LessonCard(a: MainActivity, o: JSONObject, day: LocalDate, dimmed: Boolean = false) {
     val p = a.getPreferences(0)
     val pair = o.optInt("pair")
     val radius = p.getInt("radius", 22)
-    val pad = (6 + p.getInt("spacing", 50) / 5).dp
+    val scale = UiPreferences.density(a)
+    val pad = ((6 + p.getInt("spacing", 50) / 5)*scale).dp
     val hlPractice = p.getBoolean("highlightPractice", true)
     val hlCredit = p.getBoolean("highlightCredit", true)
     val title = o.optString("title")
@@ -1103,7 +1143,7 @@ private fun LessonCard(a: MainActivity, o: JSONObject) {
     }
 
     val time = if (pair in 1..Data.TIMES.size) Data.TIMES[pair - 1] else ""
-    val headerText = "$pair пара  •  $time" + if (lessonType.isEmpty()) "" else "  $lessonType"
+    val headerText = "$pair пара  •  $time" + if (lessonType.isEmpty() || !p.getBoolean("showLessonType", true)) "" else "  $lessonType"
     val teacher = Data.teacherLabel(o.optString("teacher"))
     val room = o.optString("room")
 
@@ -1111,7 +1151,7 @@ private fun LessonCard(a: MainActivity, o: JSONObject) {
         color = bgColor,
         shape = RoundedCornerShape(radius.dp),
         border = border,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = if(dimmed) .55f else 1f }
     ) {
         Column(
             modifier = Modifier
@@ -1121,26 +1161,29 @@ private fun LessonCard(a: MainActivity, o: JSONObject) {
         ) {
             Text(
                 text = headerText,
-                fontSize = 13.sp,
+                fontSize = (13*scale).sp,
                 color = txtColor(a, headColor)
             )
             Text(
                 text = title,
-                fontSize = 19.sp,
+                fontSize = (19*scale).sp,
                 fontWeight = fontWeightForSize(a, 19),
                 color = Color(a.ink)
             )
-            if (teacher.isNotEmpty()) {
+            if(p.getBoolean("lessonCountdown",false)) UiPreferences.timing(day,pair).second?.let {
+                Text(it, fontSize = (12*scale).sp, color = Color(a.muted))
+            }
+            if (teacher.isNotEmpty() && p.getBoolean("showTeacher",true)) {
                 Text(
                     text = teacher,
-                    fontSize = 14.sp,
+                    fontSize = (14*scale).sp,
                     color = Color(a.muted)
                 )
             }
             if (room.isNotEmpty()) {
                 Text(
                     text = "Аудитория $room",
-                    fontSize = 14.sp,
+                    fontSize = (14*scale).sp,
                     color = Color(a.secondaryAccent)
                 )
             }
@@ -1234,19 +1277,27 @@ private fun ChangesScreen(a: MainActivity) {
     val lastCheck = p.getLong("lastCheck", 0L)
     val lastChanges = LessonChanges.lastCount(p, history)
     val scrollState = rememberScrollState()
+    val pullState = rememberPullToRefreshState()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
     ) {
+        PullToRefreshBox(isRefreshing = a.busy, onRefresh = { a.sync() }, state = pullState,
+            modifier = Modifier.fillMaxSize().padding(top = insetTop + 60.dp),
+            indicator = {
+                if (pullState.distanceFraction > .02f && !a.busy) PullToRefreshDefaults.Indicator(
+                    state = pullState, isRefreshing = false, containerColor = Color(a.card),
+                    color = Color(a.accent), modifier = Modifier.align(Alignment.TopCenter))
+            }) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
                 .padding(
                     start = 20.dp + insetLeft,
-                    top = insetTop + 70.dp,
+                    top = 10.dp,
                     end = 20.dp + insetRight,
                     bottom = insetBottom + 28.dp
                 )
@@ -1310,22 +1361,22 @@ private fun ChangesScreen(a: MainActivity) {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(LessonChanges.pairLabel(group.pairs) + " · " + LessonChanges.heading(detail),
                                             fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(a.accent))
-                                        if (detail.oldSummary.isNotBlank()) {
-                                            Text("Было", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(a.muted))
-                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                detail.oldSummary.lines().forEach { line ->
-                                                    Text(line, fontSize = 14.sp, lineHeight = 19.sp, color = Color(a.muted))
-                                                }
+                                        val scale = UiPreferences.density(a)
+                                        if (detail.title.isNotBlank()) Text(detail.title, fontSize = (16*scale).sp,
+                                            fontWeight = FontWeight.SemiBold, color = Color(a.ink))
+                                        if (detail.kind == "Изменено") {
+                                            detail.fields.forEach { field ->
+                                                val name = when(field.label) { "Аудитория" -> "Ауд."; "Преподаватель" -> "Преп."; "Тип занятия" -> "Тип"; else -> field.label }
+                                                Text(name, fontSize = (12*scale).sp, color = Color(a.muted))
+                                                Text(field.before.ifBlank { "не указано" }, fontSize = (13*scale).sp,
+                                                    color = Color(a.muted), textDecoration = TextDecoration.LineThrough)
+                                                Text("→ " + field.after.ifBlank { "не указано" }, fontSize = (14*scale).sp,
+                                                    fontWeight = FontWeight.SemiBold, color = Color(a.ink))
                                             }
-                                        }
-                                        if (detail.newSummary.isNotBlank()) {
-                                            Text(if (detail.kind == "Добавлено") "Добавлено" else "Стало",
-                                                fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(a.accent))
-                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                detail.newSummary.lines().forEach { line ->
-                                                    Text(line, fontSize = 14.sp, lineHeight = 19.sp, color = Color(a.ink))
-                                                }
-                                            }
+                                        } else {
+                                            val summary = if (detail.kind == "Добавлено") detail.newSummary else detail.oldSummary
+                                            summary.lines().filter { it.isNotBlank() && !(detail.title.isNotBlank() && it.startsWith("Предмет:")) }
+                                                .forEach { Text(it, fontSize = (13*scale).sp, color = Color(a.muted)) }
                                         }
                                     }
                                 }
@@ -1340,6 +1391,7 @@ private fun ChangesScreen(a: MainActivity) {
             }
         }
 
+        }
         FrostedHeaderAndBottomFade(a = a, insetTop = insetTop, insetBottom = insetBottom)
 
         FancyScrollbar(
@@ -1552,11 +1604,12 @@ private fun SettingsScreen(a: MainActivity) {
                 ) {
                     if ((mode == 0 || tab == 0) && JuiceDesign.mode(a, revRead) != 6 &&
                         p.getBoolean("juiceReferenceColors", true)) {
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        Surface(modifier = Modifier.fillMaxWidth(), color = Color(a.card),
+                            shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Color(a.muted).copy(alpha = .2f))) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Включены цвета макета", fontWeight = FontWeight.SemiBold)
-                                Text("Цвета и фон темы не применяются к расписанию, пока включена палитра макета.")
-                                TextButton(onClick = {
+                                Text("Включены цвета макета", fontWeight = FontWeight.SemiBold, color = Color(a.ink))
+                                Text("Цвета и фон темы не применяются к расписанию, пока включена палитра макета.", color = Color(a.muted))
+                                TextButton(colors = ButtonDefaults.textButtonColors(contentColor = Color(a.accent)), onClick = {
                                     p.edit().putBoolean("juiceReferenceColors", false).apply()
                                     refreshThemeAndUi()
                                 }) { Text("Выключить цвета макета") }
@@ -2288,6 +2341,30 @@ private fun LessonControlsSection(
     val hlPractice = p.getBoolean("highlightPractice", true)
     val hlCredit = p.getBoolean("highlightCredit", true)
 
+    Text("Расписание и отклик", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(a.ink))
+    @Composable fun Choice(label: String, key: String, items: List<String>, default: Int = 0) {
+        Text(label, color = Color(a.ink), fontSize = 14.sp)
+        MaterialSegmentedChoices(options = items, selectedIndex = p.getInt(key, default).coerceIn(items.indices),
+            onSelect = { p.edit().putInt(key, it).apply(); onChanged() })
+    }
+    @Composable fun Toggle(label: String, key: String, default: Boolean) {
+        val enabled = p.getBoolean(key, default)
+        CheckActionPill(a = a, label = label, selected = enabled, modifier = Modifier.fillMaxWidth()) {
+            p.edit().putBoolean(key, !enabled).apply(); onChanged()
+        }
+    }
+    Text("Стартовый экран", color = Color(a.ink), fontSize = 14.sp)
+    MaterialSegmentedChoices(options = listOf("День", "Неделя"), selectedIndex = if(p.getBoolean("startWeek",false)) 1 else 0,
+        onSelect = { p.edit().putBoolean("startWeek", it == 1).apply(); onChanged() })
+    Choice("Плотность карточек", "cardDensity", listOf("Компактно", "Обычно", "Крупно"), 1)
+    Choice("Прошедшие пары", "pastLessons", listOf("Обычные", "Приглушать", "Скрывать"))
+    Toggle("Обратный отсчёт", "lessonCountdown", false)
+    Toggle("Показывать преподавателя", "showTeacher", true)
+    Toggle("Показывать тип занятия", "showLessonType", true)
+    Choice("Анимации", "motionLevel", listOf("Плавные", "Быстрые", "Минимум"))
+    Toggle("Тактильный отклик", "haptics", false)
+    Toggle("Не беспокоить ночью (22:00–07:00)", "quietHours", false)
+    Spacer(Modifier.height(8.dp))
     JuiceDesign.LiveIndicatorSettings(a, p, onChanged)
     Spacer(Modifier.height(6.dp))
     Text(

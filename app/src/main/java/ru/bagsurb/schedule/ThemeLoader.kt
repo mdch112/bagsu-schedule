@@ -89,7 +89,8 @@ internal object ThemeLoader {
         a.bg2 = a.bgGradientColors[a.bgGradientColors.size - 1]
         val cardDark = a.contrast(a.card) == -1
         a.ink = a.tone(if (cardDark) 0xfffafafa.toInt() else 0xff151515.toInt(), a.accent, .08f)
-        a.muted = if (cardDark) 0xffc7c9d4.toInt() else 0xff555555.toInt()
+        a.ink = UiPreferences.readable(a.ink, a.card, 4.5)
+        a.muted = UiPreferences.readable(if (cardDark) 0xffc7c9d4.toInt() else 0xff555555.toInt(), a.card, 4.5)
         a.persistResolvedColors(p)
         val w = a.window
         w.statusBarColor = Color.TRANSPARENT

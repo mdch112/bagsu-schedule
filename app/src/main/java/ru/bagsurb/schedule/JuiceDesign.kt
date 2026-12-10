@@ -1,6 +1,15 @@
 package ru.bagsurb.schedule
 
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.RepeatMode
@@ -173,7 +182,7 @@ internal object JuiceDesign {
         val mode=mode(a,revision)
         val pal=palette(a,mode)
         val density=LocalDensity.current
-        var weekly by remember { mutableStateOf(a.week) }
+        var weekly by rememberSaveable { mutableStateOf(a.week) }
         var selected by remember { mutableStateOf(MainActivity.studyDay(a.day)) }
         var choose by remember { mutableStateOf(false) }
         var detail by remember { mutableStateOf<Lesson?>(null) }
@@ -196,7 +205,7 @@ internal object JuiceDesign {
             Column(Modifier.fillMaxSize().padding(top=with(density){a.insetTop.toDp()}+6.dp,
                 bottom=with(density){a.insetBottom.toDp()}+6.dp)) {
                 key(weekly) {
-                    val base=remember{selected}
+                    val base=LocalDate.parse(rememberSaveable{selected.toString()})
                     val pager=rememberPagerState(initialPage=5000){10001}
                     val scope=rememberCoroutineScope()
                     LaunchedEffect(pager.settledPage){
@@ -213,7 +222,7 @@ internal object JuiceDesign {
                             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Text(displayDate.dayOfMonth.toString(),fontSize=50.sp,fontWeight=FontWeight.Bold,color=pal.ink,lineHeight=52.sp)
                                 Column {
-                                    Text(displayDate.format(shortDate).substringAfter(' '),fontSize=17.sp,fontWeight=FontWeight.Bold,color=pal.ink)
+                                    Text(cap(displayDate.format(shortDate).substringAfter(' ')),fontSize=17.sp,fontWeight=FontWeight.Bold,color=pal.ink)
                                     Text(cap(displayDate.format(weekday)),fontSize=12.sp,color=pal.muted)
                                 }
                             }
@@ -249,7 +258,7 @@ internal object JuiceDesign {
                         }
                     }
                     Box(Modifier.fillMaxWidth().then(horizontal)) {
-                        DayStrip(mode,pal,monday,if(weekly) weekPicked else displayDate){d->
+                        DayStrip(a,mode,pal,monday,if(weekly) weekPicked else displayDate){d->
                             if(weekly) {
                                 weekPicked=d
                                 selected=d
@@ -275,20 +284,19 @@ internal object JuiceDesign {
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                val shape=if(editorial(mode))RoundedCornerShape(0.dp) else RoundedCornerShape(30.dp)
-                Row(Modifier.fillMaxWidth().then(horizontal).clip(shape).background(if(editorial(mode))Color.Transparent else pal.surface.copy(alpha=if(glass(mode)) .85f else 1f))
-                    .then(if(glass(mode))Modifier.border(1.dp,pal.line,shape) else Modifier)
-                    .padding(4.dp),verticalAlignment=Alignment.CenterVertically){
-                    NavItem("День",Icons.Default.Today,!weekly,pal,Modifier.weight(1f)){
+                val shape=RoundedCornerShape(18.dp)
+                Row(Modifier.fillMaxWidth().then(horizontal).clip(shape).background(pal.surface.copy(alpha=if(glass(mode)) .85f else 1f))
+                    .padding(horizontal=3.dp,vertical=2.dp),verticalAlignment=Alignment.CenterVertically){
+                    NavItem(a,"День",Icons.Default.Today,!weekly,pal,Modifier.weight(1f)){
                         if(weekly){weekly=false;a.week=false}
                     }
-                    NavItem("Неделя",Icons.Default.DateRange,weekly,pal,Modifier.weight(1f)){
+                    NavItem(a,"Неделя",Icons.Default.DateRange,weekly,pal,Modifier.weight(1f)){
                         if(!weekly){weekly=true;a.week=true}
                     }
-                    NavItem("Изменения",Icons.Default.History,false,pal,Modifier.weight(1f),if(unread>0)unread.coerceAtMost(99).toString() else null){
+                    NavItem(a,"Изменения",Icons.Default.History,false,pal,Modifier.weight(1f),if(unread>0)unread.coerceAtMost(99).toString() else null){
                         a.changesPage=true;a.pendingPageAnim=1;a.showChanges()
                     }
-                    NavItem("Настройки",Icons.Default.Settings,false,pal,Modifier.weight(1f),if(available)"!" else null){
+                    NavItem(a,"Настройки",Icons.Default.Settings,false,pal,Modifier.weight(1f),if(available)"!" else null){
                         a.savedAppearanceScrollY=0;a.pendingPageAnim=1;a.appearance()
                     }
                 }
@@ -311,29 +319,45 @@ internal object JuiceDesign {
         }
     }
 
-    @Composable private fun NavItem(label:String,icon:androidx.compose.ui.graphics.vector.ImageVector,active:Boolean,pal:Palette,
-                                    modifier:Modifier,badge:String?=null,click:()->Unit) {
-        val bg=if(active)pal.ink else Color.Transparent
-        val fg=if(active)contrast(bg) else pal.ink
-        Column(modifier.clip(RoundedCornerShape(24.dp)).background(bg).clickable(onClick=click)
-            .defaultMinSize(minHeight=54.dp).padding(horizontal=2.dp,vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,
-            verticalArrangement=Arrangement.Center){
-            Box {
-                Icon(icon,null,tint=fg,modifier=Modifier.size(21.dp))
-                if(badge!=null) Badge(Modifier.align(Alignment.TopEnd).offset(x=8.dp,y=(-5).dp)){Text(badge,fontSize=9.sp)}
-            }
-            Text(label,color=fg,fontSize=10.sp,fontWeight=if(active)FontWeight.Bold else FontWeight.Medium,maxLines=1)
+    @Composable private fun Modifier.juicePress(a: MainActivity, click: () -> Unit): Modifier {
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        val haptic = LocalHapticFeedback.current
+        val motion = UiPreferences.motion(a)
+        val scale by animateFloatAsState(if(pressed && motion>0) .97f else 1f,
+            animationSpec=if(motion==0)tween(0) else spring(dampingRatio=.7f,stiffness=if(motion<200)800f else 500f),label="press")
+        return this.graphicsLayer { scaleX=scale;scaleY=scale }.clickable(interactionSource=source,indication=null) {
+            if(a.getPreferences(0).getBoolean("haptics",false)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            click()
         }
     }
-    @Composable private fun DayStrip(mode:Int,pal:Palette,monday:LocalDate,selected:LocalDate,pick:(LocalDate)->Unit){
+
+    @Composable private fun NavItem(a:MainActivity,label:String,icon:androidx.compose.ui.graphics.vector.ImageVector,active:Boolean,pal:Palette,
+                                    modifier:Modifier,badge:String?=null,click:()->Unit) {
+        val motion=UiPreferences.motion(a)
+        val bg by animateColorAsState(if(active)pal.accent.copy(alpha=.16f) else Color.Transparent,tween(motion),label="navBg")
+        val fg by animateColorAsState(if(active)visible(pal.accent,pal.surface) else visible(pal.ink,pal.surface),tween(motion),label="navFg")
+        Column(modifier.clip(RoundedCornerShape(14.dp)).background(bg).juicePress(a,click)
+            .defaultMinSize(minHeight=46.dp).padding(horizontal=2.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally,
+            verticalArrangement=Arrangement.Center){
+            Box {
+                Icon(icon,null,tint=fg,modifier=Modifier.size(20.dp))
+                if(badge!=null) Badge(Modifier.align(Alignment.TopEnd).offset(x=8.dp,y=(-5).dp)){Text(badge,fontSize=9.sp)}
+            }
+            Text(label,color=fg,fontSize=11.sp,fontWeight=if(active)FontWeight.Bold else FontWeight.Medium,maxLines=1)
+        }
+    }
+    @Composable private fun DayStrip(a:MainActivity,mode:Int,pal:Palette,monday:LocalDate,selected:LocalDate,pick:(LocalDate)->Unit){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
             for(i in 0..5){
                 val d=monday.plusDays(i.toLong());val sel=d==selected
                 val shape=if(editorial(mode))RoundedCornerShape(8.dp) else if(mode==1)RoundedCornerShape(22.dp,10.dp,22.dp,22.dp) else RoundedCornerShape(16.dp)
-                val bg=if(sel && !editorial(mode))pal.ink else if(editorial(mode))Color.Transparent else pal.surface.copy(alpha=if(glass(mode)).8f else 1f)
-                val fg=if(sel && !editorial(mode))contrast(bg) else pal.ink
-                Column(Modifier.weight(1f).clip(shape).background(bg).then(if(sel&&editorial(mode)||glass(mode))Modifier.border(1.dp,if(sel)pal.ink else pal.line,shape) else Modifier)
-                    .clickable{pick(d)}.defaultMinSize(minHeight=54.dp).padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                val targetBg=if(sel && !editorial(mode))pal.ink else if(editorial(mode))Color.Transparent else pal.surface.copy(alpha=if(glass(mode)).8f else 1f)
+                val bg by animateColorAsState(targetBg,tween(UiPreferences.motion(a)),label="dayBg")
+                val fg by animateColorAsState(if(sel && !editorial(mode))contrast(targetBg) else pal.ink,tween(UiPreferences.motion(a)),label="dayFg")
+                val stroke by animateColorAsState(if(sel)pal.ink else pal.line,tween(UiPreferences.motion(a)),label="dayStroke")
+                Column(Modifier.weight(1f).clip(shape).background(bg).then(if(editorial(mode)||glass(mode))Modifier.border(1.dp,stroke,shape) else Modifier)
+                    .juicePress(a){pick(d)}.defaultMinSize(minHeight=54.dp).padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally){
                     Text(shortDays[i],fontSize=11.sp,color=fg.copy(alpha=.85f))
                     Text(d.dayOfMonth.toString(),fontSize=17.sp,fontWeight=FontWeight.Bold,color=fg)
                 }
@@ -411,8 +435,17 @@ internal object JuiceDesign {
                 else -> ""
             }
             val progress = if(active) ((minute - start!!).toFloat() / (end!! - start)).coerceIn(0f,1f) else null
+            val prefs=a.getPreferences(0)
+            val past=prefs.getInt("pastLessons",0)
+            if(!weekly && completed && past==2) return@forEachIndexed
             val hero = !weekly && !editorial(mode) && active
-            Tile(a,mode,pal,lesson,hero=hero,state=state,progress=progress) { detail(lesson) }
+            val shown=lesson.copy(teacher=if(prefs.getBoolean("showTeacher",true))lesson.teacher else "",
+                type=lesson.type)
+            val countdown=if(prefs.getBoolean("lessonCountdown",false) && isToday && validTime)
+                when { active -> "До конца: ${end!!-minute} мин"; minute<start!! -> "До начала: ${start-minute} мин"; else -> "" } else ""
+            Box(Modifier.fillMaxWidth().graphicsLayer { alpha=if(!weekly && completed && past==1) .55f else 1f }) {
+                Tile(a,mode,pal,shown,hero=hero,state=listOf(state,countdown).filter{it.isNotBlank()}.joinToString(" · "),progress=progress) { detail(lesson) }
+            }
         }
     }
 
@@ -427,6 +460,8 @@ internal object JuiceDesign {
     }
     @Composable private fun Tile(a:MainActivity,mode:Int,pal:Palette,l:Lesson,hero:Boolean,state:String,progress:Float?,click:()->Unit) {
         val h=highlight(a,pal,l)
+        val scale=UiPreferences.density(a)
+        val shortType=if(a.getPreferences(0).getBoolean("showLessonType",true))l.shortType else ""
         val bold=if(a.getPreferences(0).getBoolean("fontClear",false))FontWeight.Bold else FontWeight.SemiBold
         val isEd=editorial(mode)
         val isGlass=glass(mode)
@@ -450,17 +485,17 @@ internal object JuiceDesign {
         if(isEd) {
             Column {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(shape).background(if(h.marked&&h.style!=1)bg else Color.Transparent)
-                    .then(if(border!=null)Modifier.border(border,shape)else Modifier).clickable(onClick=click).padding(vertical=12.dp,horizontal=6.dp),
+                    .then(if(border!=null)Modifier.border(border,shape)else Modifier).juicePress(a,click).padding(vertical=(12*scale).dp,horizontal=(6*scale).dp),
                     horizontalArrangement=Arrangement.spacedBy(10.dp)){
                     Column(Modifier.widthIn(max=94.dp)){
-                        Text(l.time,fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1,softWrap=false)
+                        Text(l.time,fontSize=(12*scale).sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1,softWrap=false)
                     }
                     if(mode==2)Box(Modifier.width(8.dp).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(if(h.marked||state=="Сейчас")h.color else pal.line))
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                        Text(listOf("${l.pair} пара",l.shortType).filter{it.isNotBlank()}.joinToString(" · "),fontSize=11.sp,color=head,fontWeight=FontWeight.Medium)
+                        Text(listOf("${l.pair} пара",shortType).filter{it.isNotBlank()}.joinToString(" · "),fontSize=(11*scale).sp,color=head,fontWeight=FontWeight.Medium)
                         if(state.isNotBlank()) StateLabel(a,state,head,false)
-                        Text(l.title,fontSize=if(state=="Сейчас")24.sp else 19.sp,fontWeight=bold,color=fg)
-                        if(l.meta.isNotBlank())Text(l.meta,fontSize=13.sp,color=muted)
+                        Text(l.title,fontSize=((if(state.startsWith("Сейчас"))24 else 19)*scale).sp,fontWeight=bold,color=fg)
+                        if(l.meta.isNotBlank())Text(l.meta,fontSize=(13*scale).sp,color=muted)
                         if(progress!=null)Progress(progress,h.color,pal.line)
                     }
                 }
@@ -471,18 +506,18 @@ internal object JuiceDesign {
         if(isGlass&&!hero) {
             val glassBrush=Brush.linearGradient(listOf(lerp(bg,pal.ink,.05f).copy(alpha=.88f),bg.copy(alpha=.67f)))
             Row(Modifier.fillMaxWidth().clip(shape).background(glassBrush)
-                .then(if(border!=null)Modifier.border(border,shape)else Modifier).clickable(onClick=click)
-                .padding(horizontal=14.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically,
+                .then(if(border!=null)Modifier.border(border,shape)else Modifier).juicePress(a,click)
+                .padding(horizontal=(14*scale).dp,vertical=(14*scale).dp),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 if(mode==0) Box(Modifier.width(4.dp).height(42.dp).clip(RoundedCornerShape(8.dp)).background(h.color))
                 else Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(h.color.copy(alpha=.18f)),contentAlignment=Alignment.Center) {
-                    Text(l.pair.toString(),fontWeight=FontWeight.Bold,fontSize=18.sp,color=head)
+                    Text(l.pair.toString(),fontWeight=FontWeight.Bold,fontSize=(18*scale).sp,color=head)
                 }
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                    Text(l.time,fontSize=13.sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1,softWrap=false)
-                    Text("${l.pair} пара"+if(l.shortType.isNotBlank())" · ${l.shortType}"else "",fontSize=11.sp,color=head)
-                    Text(l.title,fontSize=16.sp,fontWeight=bold,color=fg)
-                    if(l.meta.isNotBlank())Text(l.meta,fontSize=12.sp,color=muted)
+                    Text(l.time,fontSize=(13*scale).sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1,softWrap=false)
+                    Text("${l.pair} пара"+if(shortType.isNotBlank())" · ${shortType}"else "",fontSize=(11*scale).sp,color=head)
+                    Text(l.title,fontSize=(16*scale).sp,fontWeight=bold,color=fg)
+                    if(l.meta.isNotBlank())Text(l.meta,fontSize=(12*scale).sp,color=muted)
                     if(state.isNotBlank())StateLabel(a,state,head,false)
                     if(progress!=null)Progress(progress,h.color,pal.line)
                 }
@@ -493,18 +528,18 @@ internal object JuiceDesign {
         val background=if(isGlass)Brush.linearGradient(listOf(lerp(bg,pal.ink,.06f).copy(alpha=.86f),bg.copy(alpha=.64f))) else
             if(hero&&expressive(mode))Brush.linearGradient(listOf(bg,lerp(bg,if(mode==3&&pal.ref)Color(0xffffb79b)else pal.alt,.24f))) else Brush.linearGradient(listOf(bg,bg))
         Box(Modifier.fillMaxWidth().clip(shape).background(background).then(if(border!=null)Modifier.border(border,shape)else Modifier)
-            .clickable(onClick=click)){
+            .juicePress(a,click)){
             Column(Modifier.fillMaxWidth()
-                .padding(if(hero)20.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(if(hero)10.dp else 6.dp)){
+                .padding(((if(hero)20 else 16)*scale).dp),verticalArrangement=Arrangement.spacedBy(if(hero)10.dp else 6.dp)){
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     if(state.isNotBlank()) StateLabel(a,state,fg,true)
-                    Text(l.time,fontSize=13.sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1,softWrap=false,
+                    Text(l.time,fontSize=(13*scale).sp,fontWeight=FontWeight.SemiBold,color=fg,maxLines=1,softWrap=false,
                         modifier=Modifier.weight(1f),textAlign=if(state.isNotBlank())TextAlign.End else TextAlign.Start)
                 }
-                Text("${l.pair} пара"+if(l.shortType.isNotBlank())" · ${l.shortType}"else "",fontSize=11.sp,fontWeight=FontWeight.Medium,color=if(hero&&expressive(mode))fg else head)
-                Text(l.title,fontSize=if(hero)26.sp else 19.sp,fontWeight=bold,color=fg)
-                if(l.room.isNotBlank())Text("Ауд. ${l.room}",fontSize=13.sp,fontWeight=FontWeight.Medium,color=muted)
-                if(l.teacher.isNotBlank())Text(l.teacher,fontSize=13.sp,color=muted)
+                Text("${l.pair} пара"+if(shortType.isNotBlank())" · ${shortType}"else "",fontSize=(11*scale).sp,fontWeight=FontWeight.Medium,color=if(hero&&expressive(mode))fg else head)
+                Text(l.title,fontSize=((if(hero)26 else 19)*scale).sp,fontWeight=bold,color=fg)
+                if(l.room.isNotBlank())Text("Ауд. ${l.room}",fontSize=(13*scale).sp,fontWeight=FontWeight.Medium,color=muted)
+                if(l.teacher.isNotBlank())Text(l.teacher,fontSize=(13*scale).sp,color=muted)
                 if(progress!=null)Progress(progress,fg,fg.copy(alpha=.15f))
             }
         }

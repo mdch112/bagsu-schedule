@@ -21,6 +21,7 @@ class Worker(context: Context, params: WorkerParameters) : androidx.work.Worker(
     override fun doWork(): Result = try {
         Sync.run(applicationContext)
         Widget.refresh(applicationContext)
+        flushPendingNotifications(applicationContext)
         Result.success()
     } catch (e: Exception) {
         SyncStatus.record(applicationContext, e)
@@ -31,7 +32,7 @@ class Worker(context: Context, params: WorkerParameters) : androidx.work.Worker(
         private const val CHANNEL = "schedule_updates"
 
         @JvmStatic fun notifyScheduleChanged(context: Context, changes: Int, newSchedule: Boolean) {
-            if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (UiPreferences.quiet(context) || (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) {
                 val prefs = Data.prefs(context)
                 prefs.edit().putBoolean("pendingNotification", true)
                     .putInt("pendingNotificationChanges", prefs.getInt("pendingNotificationChanges", 0) + changes)
@@ -42,6 +43,7 @@ class Worker(context: Context, params: WorkerParameters) : androidx.work.Worker(
         }
 
         @JvmStatic fun flushPendingNotifications(context: Context) {
+            if (UiPreferences.quiet(context)) return
             if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
             val prefs = Data.prefs(context)
             if (!prefs.getBoolean("pendingNotification", false)) return

@@ -457,7 +457,7 @@ object Sync {
         while (history.length() > 200) history.remove(0)
 
         val editor = prefs.edit()
-        val retainedCacheKeys = usedCacheKeys.take(15).toSet()
+        val retainedCacheKeys = usedCacheKeys.take(24).toSet()
         for (key in prefs.all.keys) {
             if (key.startsWith("parsed_") && key !in retainedCacheKeys) editor.remove(key)
         }

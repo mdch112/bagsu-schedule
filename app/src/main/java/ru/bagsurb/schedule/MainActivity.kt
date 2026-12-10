@@ -198,18 +198,9 @@ class MainActivity : MainActivityState() {
             }
             insets
         }
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (editing || changesPage) returnToSchedule()
-                else {
-                    isEnabled = false
-                    try { onBackPressedDispatcher.onBackPressed() } finally { isEnabled = true }
-                }
-            }
-        })
         changesPage = savedInstanceState?.getBoolean("changesPage") ?: intent.getBooleanExtra("changes", false)
         editing = savedInstanceState?.getBoolean("editing") ?: false
-        week = savedInstanceState?.getBoolean("week") ?: false
+        week = savedInstanceState?.getBoolean("week") ?: getPreferences(0).getBoolean("startWeek", false)
         activeSettingsTab = savedInstanceState?.getInt("settingsTab") ?: 0
         savedInstanceState?.getString("day")?.let { savedDay ->
             runCatching { LocalDate.parse(savedDay) }.getOrNull()?.let { day = it }
@@ -340,23 +331,21 @@ class MainActivity : MainActivityState() {
         return top != null && tag == top.tag && top.isAttachedToWindow
     }
 
+    private fun renderCompose() {
+        loadTheme()
+        ensureWindowHost()
+        pendingPageAnim = 0
+        if (pageHost.childCount == 0) {
+            pageHost.addView(ComposeUi.root(this), FrameLayout.LayoutParams(-1, -1))
+        }
+        ComposeUi.bumpRevision()
+    }
+
     fun show() {
         if (useCompose()) {
-            if (editing) {
-                appearance()
-                return
-            }
             composeAdvancedSettings = false
-            if (changesPage) {
-                showChanges()
-                return
-            }
-            loadTheme()
-            if (isTopComposeView("compose_schedule")) {
-                ComposeUi.bumpRevision()
-            } else {
-                setContentView(ComposeUi.schedule(this))
-            }
+            if (changesPage && !editing) Data.prefs(this).edit().putInt("unread", 0).apply()
+            renderCompose()
             return
         }
         if (editing) {
@@ -397,13 +386,10 @@ class MainActivity : MainActivityState() {
 
     fun showChanges() {
         if (useCompose()) {
-            loadTheme()
+            changesPage = true
+            editing = false
             Data.prefs(this).edit().putInt("unread", 0).apply()
-            if (isTopComposeView("compose_changes")) {
-                ComposeUi.bumpRevision()
-            } else {
-                setContentView(ComposeUi.changes(this))
-            }
+            renderCompose()
             return
         }
         ChangesPage.show(this)
@@ -566,18 +552,13 @@ class MainActivity : MainActivityState() {
         if (useCompose()) {
             composeAdvancedSettings = false
             editing = true
-            loadTheme()
-            if (isTopComposeView("compose_settings")) {
-                ComposeUi.bumpRevision()
-            } else {
-                setContentView(ComposeUi.settings(this))
-            }
+            renderCompose()
             return
         }
         SettingsScreen.show(this)
     }
 
-    private fun returnToSchedule() {
+    internal fun returnToSchedule() {
         if (editing) {
             editing = false
             savedAppearanceScrollY = 0
