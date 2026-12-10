@@ -368,6 +368,7 @@ object Sync {
         var lastFailure: Exception? = null
         val all = JSONObject()
         val dateModTimes = HashMap<String, Long>()
+        val usedCacheKeys = LinkedHashSet<String>()
         for (url in uniqueLinks.take(24)) {
             try {
                 val response = fetch(url, 24 * 1024 * 1024)
@@ -376,7 +377,8 @@ object Sync {
                     throw IOException("Not a PDF")
                 }
                 val hash = Arrays.toString(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
-                val key = "parsed_v4_$hash"
+                val key = "parsed_v5_$hash"
+                usedCacheKeys.add(key)
                 val prefs = Data.prefs(context)
                 val saved = prefs.getString(key, null)
                 val extracted = if (saved != null) {
@@ -395,7 +397,7 @@ object Sync {
                     while (keys.hasNext()) {
                         val date = keys.next()
                         val previousModified = dateModTimes[date]
-                        if (!all.has(date) || (previousModified != null && response.lastModified >= previousModified)) {
+                        if (!all.has(date) || (previousModified != null && response.lastModified > 0L && previousModified > 0L && response.lastModified >= previousModified)) {
                             all.put(date, extracted.get(date))
                             dateModTimes[date] = response.lastModified
                         }
@@ -455,8 +457,9 @@ object Sync {
         while (history.length() > 200) history.remove(0)
 
         val editor = prefs.edit()
+        val retainedCacheKeys = usedCacheKeys.take(15).toSet()
         for (key in prefs.all.keys) {
-            if (key.startsWith("parsed_") && !key.startsWith("parsed_v4_")) editor.remove(key)
+            if (key.startsWith("parsed_") && key !in retainedCacheKeys) editor.remove(key)
         }
         editor.putString("history", history.toString())
             .putInt("lastChanges", changed)

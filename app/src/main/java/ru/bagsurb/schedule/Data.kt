@@ -17,8 +17,15 @@ object Data {
     @JvmStatic fun date(d: LocalDate): String =
         d.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguageTag("ru")))
     @JvmStatic fun prefs(c: Context): SharedPreferences = c.getSharedPreferences("schedule", 0)
-    @JvmStatic fun rows(c: Context, d: LocalDate): JSONArray? = try {
-        LessonChanges.normalizedRows(JSONObject(prefs(c).getString("data", "{}")).optJSONArray(d.toString()))
+    private var cachedSource: String? = null
+    private var cachedData: JSONObject? = null
+    @JvmStatic @Synchronized fun rows(c: Context, d: LocalDate): JSONArray? = try {
+        val source = prefs(c).getString("data", "{}") ?: "{}"
+        if (cachedSource != source || cachedData == null) {
+            cachedData = JSONObject(source)
+            cachedSource = source
+        }
+        LessonChanges.normalizedRows(cachedData?.optJSONArray(d.toString()))
     } catch (e: Exception) { null }
 
     @JvmStatic fun teacherName(value: String?): String {

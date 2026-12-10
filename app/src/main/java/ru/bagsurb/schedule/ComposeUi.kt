@@ -1,5 +1,9 @@
 package ru.bagsurb.schedule
 
+import androidx.compose.material3.Card
+
+import androidx.compose.material3.ButtonDefaults
+
 import android.content.SharedPreferences
 import android.graphics.Paint
 import android.view.View
@@ -87,6 +91,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -127,6 +132,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1143,9 +1149,11 @@ private fun LessonCard(a: MainActivity, o: JSONObject) {
 }
 
 @Composable
-private fun BackPill(label: String, onClick: () -> Unit) {
+private fun BackPill(a: MainActivity, label: String, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
+        colors = ButtonDefaults.textButtonColors(containerColor = Color(a.card).copy(alpha = 1f)),
+        border = BorderStroke(1.dp, Color(a.muted).copy(alpha = .25f)),
         shape = RoundedCornerShape(20.dp),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     ) {
@@ -1352,7 +1360,7 @@ private fun ChangesScreen(a: MainActivity) {
                     bottom = 10.dp
                 )
         ) {
-            BackPill(label = "Расписание") {
+            BackPill(a, label = "Расписание") {
                 a.changesPage = false
                 a.pendingPageAnim = -1
                 a.show()
@@ -1510,7 +1518,8 @@ private fun SettingsScreen(a: MainActivity) {
             targetState = stageKey,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .clipToBounds(),
             transitionSpec = {
                 if (initialState.first == 1 && targetState.first == 1 && initialState.second != targetState.second) {
                     val dir = if (targetState.second > initialState.second) 1 else -1
@@ -1520,12 +1529,8 @@ private fun SettingsScreen(a: MainActivity) {
                                 fadeOut(tween(280, easing = SmoothEase), targetAlpha = 0.92f)
                         )
                 } else {
-                    (fadeIn(tween(260, easing = SmoothEase)) +
-                        slideInVertically(tween(260, easing = SmoothEase)) { with(density) { 14.dp.roundToPx() } })
-                        .togetherWith(
-                            fadeOut(tween(180, easing = SmoothEase)) +
-                                slideOutVertically(tween(180, easing = SmoothEase)) { with(density) { -8.dp.roundToPx() } }
-                        )
+                    fadeIn(tween(120, delayMillis = 100, easing = SmoothEase))
+                        .togetherWith(fadeOut(tween(100, easing = SmoothEase)))
                 }
             },
             label = "settingsStage"
@@ -1545,6 +1550,19 @@ private fun SettingsScreen(a: MainActivity) {
                         ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if ((mode == 0 || tab == 0) && JuiceDesign.mode(a, revRead) != 6 &&
+                        p.getBoolean("juiceReferenceColors", true)) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Включены цвета макета", fontWeight = FontWeight.SemiBold)
+                                Text("Цвета и фон темы не применяются к расписанию, пока включена палитра макета.")
+                                TextButton(onClick = {
+                                    p.edit().putBoolean("juiceReferenceColors", false).apply()
+                                    refreshThemeAndUi()
+                                }) { Text("Выключить цвета макета") }
+                            }
+                        }
+                    }
                     if (mode == 1) {
                         if (tab == 0) {
                             BackgroundControlsSection(
@@ -2044,18 +2062,27 @@ private fun BackgroundControlsSection(
 
         LaunchedEffect(gearAnimMode) {
             if (gearAnimMode == 1) {
-                onConsumeGearAnim()
                 rowAlpha.snapTo(0f)
                 rowOffsetY.snapTo(10f)
                 gearRot.snapTo(-150f)
                 gearScale.snapTo(0.6f)
-                launch { rowAlpha.animateTo(1f, tween(240, easing = SmoothEase)) }
-                launch { rowOffsetY.animateTo(0f, tween(270, easing = SmoothEase)) }
-                launch { gearRot.animateTo(0f, tween(420, easing = OvershootEase)) }
-                launch { gearScale.animateTo(1f, tween(420, easing = OvershootEase)) }
-            } else if (gearAnimMode == 2) {
+                coroutineScope {
+                    launch { rowAlpha.animateTo(1f, tween(240, easing = SmoothEase)) }
+                    launch { rowOffsetY.animateTo(0f, tween(270, easing = SmoothEase)) }
+                    launch { gearRot.animateTo(0f, tween(420, easing = OvershootEase)) }
+                    launch { gearScale.animateTo(1f, tween(420, easing = OvershootEase)) }
+                }
                 onConsumeGearAnim()
+            } else if (gearAnimMode == 2) {
+                rowAlpha.snapTo(1f)
+                rowOffsetY.snapTo(0f)
+                gearScale.snapTo(1f)
                 gearRot.animateTo(gearRot.value + 180f, tween(380, easing = SmoothEase))
+                onConsumeGearAnim()
+            } else {
+                rowAlpha.snapTo(1f)
+                rowOffsetY.snapTo(0f)
+                gearScale.snapTo(1f)
             }
         }
 

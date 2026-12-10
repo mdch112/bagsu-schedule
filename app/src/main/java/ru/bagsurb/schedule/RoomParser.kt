@@ -18,6 +18,8 @@ internal object RoomParser {
     }
     fun extract(full: String, right: String, allowBareTrailing: Boolean = false): Result {
         val text = full.trim().replace(Regex("\\s+\\.$"), ".")
+        val gym = Regex("(?iu)(?:^|\\s)(?:(?:ауд(?:итория)?\\.?|каб(?:инет)?\\.?)\\s*[:№]?\\s*)?спорт\\s*з(?:ал)?\\.?$").find(text)
+        if (gym != null) return Result(text.substring(0, gym.range.first).trim(), "Спортзал")
         val explicit = labeled.find(text)
         if (explicit != null) {
             val value = normalized(explicit.groupValues[1])

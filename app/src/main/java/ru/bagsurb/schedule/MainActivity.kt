@@ -22,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.annotation.RequiresApi
 import java.time.LocalDate
 import java.util.Arrays
@@ -179,10 +180,15 @@ class MainActivity : MainActivityState() {
             }
             insets
         }
-        getPreferences(0).edit()
-            .putInt("style", 0)
-            .putBoolean("glass", false)
-            .apply()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (editing || changesPage) returnToSchedule()
+                else {
+                    isEnabled = false
+                    try { onBackPressedDispatcher.onBackPressed() } finally { isEnabled = true }
+                }
+            }
+        })
         changesPage = savedInstanceState?.getBoolean("changesPage") ?: intent.getBooleanExtra("changes", false)
         editing = savedInstanceState?.getBoolean("editing") ?: false
         week = savedInstanceState?.getBoolean("week") ?: false
@@ -199,7 +205,7 @@ class MainActivity : MainActivityState() {
             Worker.flushPendingNotifications(this)
         }
         show()
-        sync()
+        if (savedInstanceState == null) sync()
         AppUpdate.check(this, false)
     }
 
@@ -264,10 +270,11 @@ class MainActivity : MainActivityState() {
                 Widget.refresh(this)
             } catch (error: Exception) {
                 SyncStatus.record(this, error)
-            }
-            runOnUiThread {
-                busy = false
-                if (!isFinishing && !isDestroyed) show()
+            } finally {
+                runOnUiThread {
+                    busy = false
+                    if (!isFinishing && !isDestroyed) show()
+                }
             }
         }.start()
     }
@@ -545,8 +552,7 @@ class MainActivity : MainActivityState() {
         SettingsScreen.show(this)
     }
 
-    @Suppress("DEPRECATION")
-    override fun onBackPressed() {
+    private fun returnToSchedule() {
         if (editing) {
             editing = false
             savedAppearanceScrollY = 0
@@ -557,8 +563,6 @@ class MainActivity : MainActivityState() {
             changesPage = false
             pendingPageAnim = -1
             show()
-        } else {
-            super.onBackPressed()
         }
     }
 

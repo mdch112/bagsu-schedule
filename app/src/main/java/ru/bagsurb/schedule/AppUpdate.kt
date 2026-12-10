@@ -1,7 +1,10 @@
 package ru.bagsurb.schedule
 
 import android.app.AlertDialog
-import android.app.ProgressDialog
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.view.Gravity
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
@@ -197,25 +200,50 @@ object AppUpdate {
         "Версия неизвестна"
     }
 
-    @JvmStatic
-    fun progress(activity: MainActivity, title: String, horizontal: Boolean): ProgressDialog {
-        val theme = if (activity.contrast(activity.bg) == -1) {
-            AlertDialog.THEME_DEVICE_DEFAULT_DARK
-        } else {
-            AlertDialog.THEME_DEVICE_DEFAULT_LIGHT
-        }
-        return ProgressDialog(activity, theme).apply {
-            setTitle(title)
-            setProgressStyle(if (horizontal) ProgressDialog.STYLE_HORIZONTAL else ProgressDialog.STYLE_SPINNER)
-            isIndeterminate = true
-            setCancelable(false)
-            show()
-        }
+    class UpdateProgress(private val dialog: AlertDialog, private val bar: ProgressBar, private val percent: TextView?) {
+        fun setTitle(title: String) { dialog.setTitle(title) }
+        var isIndeterminate: Boolean
+            get() = bar.isIndeterminate
+            set(value) { bar.isIndeterminate = value; percent?.text = if (value) "" else "${bar.progress}%" }
+        var max: Int
+            get() = bar.max
+            set(value) { bar.max = value }
+        var progress: Int
+            get() = bar.progress
+            set(value) { bar.progress = value; percent?.text = "${value}%" }
+        fun dismiss() { if (dialog.isShowing) dialog.dismiss() }
     }
 
     @JvmStatic
-    fun close(activity: MainActivity, dialog: ProgressDialog?) {
-        if (dialog != null && !activity.isDestroyed && dialog.isShowing) dialog.dismiss()
+    fun progress(activity: MainActivity, title: String, horizontal: Boolean): UpdateProgress {
+        val theme = if (activity.contrast(activity.bg) == -1)
+            android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
+        val builder = AlertDialog.Builder(activity, theme)
+        val context = builder.context
+        val dp = context.resources.displayMetrics.density
+        val content = LinearLayout(context).apply {
+            orientation = if (horizontal) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((24*dp).toInt(), (16*dp).toInt(), (24*dp).toInt(), (20*dp).toInt())
+        }
+        val bar = ProgressBar(context, null, if (horizontal) android.R.attr.progressBarStyleHorizontal else android.R.attr.progressBarStyle).apply {
+            isIndeterminate = true
+            max = 100
+        }
+        val label = TextView(context).apply {
+            text = if (horizontal) "" else "Пожалуйста, подождите…"
+            setPadding(if (horizontal) 0 else (16*dp).toInt(), 0, 0, 0)
+        }
+        content.addView(bar, if (horizontal) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams((36*dp).toInt(), (36*dp).toInt()))
+        content.addView(label, LinearLayout.LayoutParams(-1, -2))
+        val dialog = builder.setTitle(title).setView(content).setCancelable(false).create()
+        dialog.show()
+        return UpdateProgress(dialog, bar, if (horizontal) label else null)
+    }
+
+    @JvmStatic
+    fun close(activity: MainActivity, dialog: UpdateProgress?) {
+        if (!activity.isDestroyed) runCatching { dialog?.dismiss() }
     }
 
     @JvmStatic
