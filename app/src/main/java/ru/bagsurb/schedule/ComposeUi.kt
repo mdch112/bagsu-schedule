@@ -13,6 +13,10 @@ import android.content.SharedPreferences
 import android.graphics.Paint
 import android.view.View
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -260,7 +264,7 @@ internal object ComposeUi {
         val holder = rememberSaveableStateHolder()
         val duration = when(a.getPreferences(0).getInt("motionLevel", 0)) { 1 -> 140; 2 -> 0; else -> 260 }
         BackHandler(enabled = screen != Screen.Schedule) { a.returnToSchedule() }
-        AnimatedContent(targetState = screen, modifier = Modifier.fillMaxSize().clipToBounds(),
+        AnimatedContent(targetState = screen, contentKey = { it.name }, modifier = Modifier.fillMaxSize().clipToBounds(),
             transitionSpec = {
                 val dir = if (targetState == Screen.Schedule) -1 else 1
                 (fadeIn(tween(duration, easing = FastOutSlowInEasing)) +
@@ -934,22 +938,15 @@ private fun SchedulePage(
             onRefresh = { a.sync() },
             state = pullState,
             indicator = {
-                if (pullState.distanceFraction > 0.02f && !a.busy) {
-                    PullToRefreshDefaults.Indicator(
-                        state = pullState,
-                        isRefreshing = false,
-                        containerColor = Color(a.card),
-                        color = Color(a.accent),
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                }
+                PullRefreshPill(pullState.distanceFraction, a.busy, Color(a.card), Color(a.ink), Modifier.align(Alignment.TopCenter))
             },
             modifier = Modifier.fillMaxSize()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalFadingEdges(18.dp)
+                    .padding(top = pullRefreshSpace(pullState.distanceFraction, a.busy))
+                    .verticalFadingEdges(14.dp)
                     .verticalScroll(scrollState)
                     .padding(
                         start = 20.dp + insetLeft,
@@ -1291,15 +1288,15 @@ private fun ChangesScreen(a: MainActivity) {
             .background(Color.Transparent)
     ) {
         PullToRefreshBox(isRefreshing = a.busy, onRefresh = { a.sync() }, state = pullState,
-            modifier = Modifier.fillMaxSize().padding(top = insetTop + 60.dp).verticalFadingEdges(14.dp),
+            modifier = Modifier.fillMaxSize().padding(top = insetTop + 60.dp),
             indicator = {
-                if (pullState.distanceFraction > .02f && !a.busy) PullToRefreshDefaults.Indicator(
-                    state = pullState, isRefreshing = false, containerColor = Color(a.card),
-                    color = Color(a.accent), modifier = Modifier.align(Alignment.TopCenter))
+                PullRefreshPill(pullState.distanceFraction, a.busy, Color(a.card), Color(a.ink), Modifier.align(Alignment.TopCenter))
             }) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(top = pullRefreshSpace(pullState.distanceFraction, a.busy))
+                .verticalFadingEdges(14.dp)
                 .verticalScroll(scrollState)
                 .padding(
                     start = 20.dp + insetLeft,
@@ -1450,6 +1447,7 @@ private fun SettingsScreen(a: MainActivity) {
     val insetBottom = with(density) { a.insetBottom.toDp() }
 
     val p = a.getPreferences(0)
+    val preview = remember { SettingsPreviewState() }
     var localRevision by remember { mutableIntStateOf(0) }
     var layoutMode by remember { mutableIntStateOf(a.getSettingsLayout(p)) }
     var activeTab by remember { mutableIntStateOf(a.activeSettingsTab.coerceIn(0, 1)) }
@@ -1462,8 +1460,10 @@ private fun SettingsScreen(a: MainActivity) {
         a.loadTheme()
         ComposeUi.bumpRevision()
         localRevision++
+        preview.changed()
     }
 
+    CompositionLocalProvider(LocalSettingsPreview provides preview) {
     @Suppress("UNUSED_VARIABLE")
     val revRead = localRevision
     val dark = a.isDarkTheme(p)
@@ -1589,35 +1589,16 @@ private fun SettingsScreen(a: MainActivity) {
             }
         }
 
-        // settingsStage
+        // Keep a single settings content tree, including during rapid tab changes.
         val stageKey = if (layoutMode == 1) Pair(1, activeTab) else Pair(0, 0)
-        AnimatedContent(
-            targetState = stageKey,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clipToBounds(),
-            transitionSpec = {
-                if (initialState.first == 1 && targetState.first == 1 && initialState.second != targetState.second) {
-                    val dir = if (targetState.second > initialState.second) 1 else -1
-                    slideInHorizontally(tween(280, easing = SmoothEase)) { fullWidth -> dir * fullWidth }
-                        .togetherWith(
-                            slideOutHorizontally(tween(280, easing = SmoothEase)) { fullWidth -> -dir * fullWidth } +
-                                fadeOut(tween(280, easing = SmoothEase), targetAlpha = 0.92f)
-                        )
-                } else {
-                    fadeIn(tween(120, delayMillis = 100, easing = SmoothEase))
-                        .togetherWith(fadeOut(tween(100, easing = SmoothEase)))
-                }
-            },
-            label = "settingsStage"
-        ) { (mode, tab) ->
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+        key(stageKey) {
+            val (mode, tab) = stageKey
             val scrollState = rememberScrollState()
             Box(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalFadingEdges(18.dp)
                         .verticalScroll(scrollState)
                         .padding(
                             start = 20.dp + insetLeft,
@@ -1627,19 +1608,6 @@ private fun SettingsScreen(a: MainActivity) {
                         ),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (mode == 0 || tab == 0) {
-                        var showMini by rememberSaveable { mutableStateOf(false) }
-                        Surface(color = Color(a.card), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(8.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Мини-предпросмотр", color = Color(a.ink), fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                    TextButton(onClick = { showMini = !showMini }, colors = ButtonDefaults.textButtonColors(
-                                        contentColor = Color(UiPreferences.readable(a.accent,a.card,4.5)))) { Text(if(showMini) "Свернуть" else "Показать") }
-                                }
-                                if(showMini) SettingsPreviewBlock(a, p, Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
                     if ((mode == 0 || tab == 0) && JuiceDesign.mode(a, revRead) != 6 &&
                         p.getBoolean("juiceReferenceColors", true)) {
                         Surface(modifier = Modifier.fillMaxWidth(), color = Color(a.card),
@@ -1697,6 +1665,7 @@ SettingsLayoutAndAppSection(
                                         a.activeSettingsTab = 0
                                         p.edit().putInt("settingsLayout", m).apply()
                                         layoutMode = m
+                                        preview.changed()
                                     }
                                 }
                             )
@@ -1743,6 +1712,7 @@ SettingsLayoutAndAppSection(
                                     a.activeSettingsTab = 0
                                     p.edit().putInt("settingsLayout", m).apply()
                                     layoutMode = m
+                                        preview.changed()
                                 }
                             }
                         )
@@ -1759,6 +1729,9 @@ SettingsLayoutAndAppSection(
                 )
             }
         }
+            AutoSettingsPreview(a, extRev, preview, Modifier.align(Alignment.TopCenter)
+                .padding(start = 16.dp + insetLeft, end = 16.dp + insetRight, top = 6.dp))
+        }
     }
 
     val activePicker = colorPickerRequest
@@ -1766,7 +1739,7 @@ SettingsLayoutAndAppSection(
         ColorPickerDialog(
             a = a,
             request = activePicker,
-            onLiveUpdated = { refreshThemeAndUi() },
+            onLiveUpdated = { preview.changed() },
             onDismiss = {
                 colorPickerRequest = null
                 activePicker.onDone()
@@ -1779,13 +1752,36 @@ SettingsLayoutAndAppSection(
         GradientAngleDialog(
             a = a,
             p = p,
-            onAngleChanged = { refreshThemeAndUi() },
+            onAngleChanged = { preview.changed() },
             onDismiss = {
                 showGradientDialog = false
                 Widget.refresh(a)
                 refreshThemeAndUi()
             }
         )
+    }
+}
+}
+
+@Composable
+private fun AutoSettingsPreview(a: MainActivity, revision: Int, state: SettingsPreviewState, modifier: Modifier) {
+    val trigger = state.trigger
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(trigger) {
+        if(trigger > 0) {
+            visible = true
+            delay(2200)
+            visible = false
+        }
+    }
+    AnimatedVisibility(visible = visible, modifier = modifier,
+        enter = slideInVertically(tween(190, easing = FastOutSlowInEasing)) { -it / 3 } + fadeIn(tween(150)),
+        exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 3 } + fadeOut(tween(150))) {
+        Surface(modifier = Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(20.dp)),
+            color = Color(a.card), shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, Color(a.muted).copy(alpha=.2f))) {
+            JuiceDesign.AutoPreview(a, revision, state.draft, Modifier.fillMaxWidth())
+        }
     }
 }
 
@@ -2382,6 +2378,7 @@ private fun BackgroundControlsSection(
     SliderCardRow(
         a = a,
         title = "Яркость фона",
+        previewKey = "bgBrightness",
         value = p.getInt("bgBrightness", 50),
         onLiveChange = { valPct ->
             p.edit().putInt("bgBrightness", valPct).apply()
@@ -2392,6 +2389,7 @@ private fun BackgroundControlsSection(
     SliderCardRow(
         a = a,
         title = "Контраст",
+        previewKey = "themeContrast",
         value = p.getInt("themeContrast", 50),
         onLiveChange = { valPct ->
             p.edit().putInt("themeContrast", valPct).apply()
@@ -2496,6 +2494,7 @@ private fun LessonControlsSection(
         SliderCardRow(
             a = a,
             title = "Интенсивность выделения",
+            previewKey = "highlightStrength",
             value = p.getInt("highlightStrength", 55),
             onLiveChange = { valPct ->
                 p.edit().putInt("highlightStrength", valPct).apply()
@@ -2813,10 +2812,15 @@ private fun JavaSeekBar(
 private fun SliderCardRow(
     a: MainActivity,
     title: String,
+    previewKey: String,
     value: Int,
     onLiveChange: (Int) -> Unit,
     onDone: (() -> Unit)?
 ) {
+    val preview = LocalSettingsPreview.current
+    var localValue by remember(previewKey) { mutableIntStateOf(value) }
+    var dragging by remember(previewKey) { mutableStateOf(false) }
+    LaunchedEffect(value, dragging) { if(!dragging) localValue = value }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2839,7 +2843,7 @@ private fun SliderCardRow(
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "$value%",
+                text = "$localValue%",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color(a.accent)
@@ -2847,12 +2851,23 @@ private fun SliderCardRow(
         }
         Spacer(Modifier.height(6.dp))
         JavaSeekBar(
-            value = value,
+            value = localValue,
             max = 100,
             accentColor = a.accent,
             trackColor = a.tone(a.card, a.ink, 0.25f),
-            onValueChange = onLiveChange,
-            onValueChangeFinished = onDone,
+            onValueChange = { next ->
+                dragging = true
+                localValue = next
+                preview?.update(previewKey, next)
+            },
+            onValueChangeFinished = {
+                if(dragging) {
+                    onLiveChange(localValue)
+                    preview?.finish()
+                    onDone?.invoke()
+                    dragging = false
+                }
+            },
             modifier = Modifier.semantics { contentDescription = title }
         )
     }
@@ -2883,12 +2898,16 @@ private fun ColorPickerDialog(
         val c = android.graphics.Color.HSVToColor(floatArrayOf(h, s, v))
         currentColor = c
         hexText = String.format(Locale.ROOT, "#%06X", c and 0xffffff)
-        request.onColor(c)
         onLiveUpdated()
     }
 
+    fun commitAndClose() {
+        if(currentColor != request.initialColor) request.onColor(currentColor)
+        onDismiss()
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { commitAndClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -2942,7 +2961,6 @@ private fun ColorPickerDialog(
                                 sat = hsv[1]
                                 value = hsv[2]
                                 currentColor = parsed
-                                request.onColor(parsed)
                                 onLiveUpdated()
                             }
                         },
@@ -3086,7 +3104,7 @@ private fun ColorPickerDialog(
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(a.accent))
                             .javaRippleClick(a = a, cornerRadiusDp = 14, selected = true) {
-                                onDismiss()
+                                commitAndClose()
                             }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
@@ -3125,7 +3143,6 @@ private fun GradientAngleDialog(
     fun applyAngle(deg: Int) {
         val norm = ((deg % 360) + 360) % 360
         curDeg = norm
-        a.setGradientDegrees(p, norm)
         onAngleChanged()
     }
 
@@ -3153,8 +3170,13 @@ private fun GradientAngleDialog(
         listOf("↑ 0°", "↗ 45°", "→ 90°", "↘ 135°", "↓ 180°", "↙ 225°", "← 270°", "↖ 315°")
     }
 
+    fun commitAndClose() {
+        a.setGradientDegrees(p, curDeg)
+        onDismiss()
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { commitAndClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -3435,7 +3457,7 @@ private fun GradientAngleDialog(
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(a.accent))
-                            .javaRippleClick(a = a, cornerRadiusDp = 14, selected = true) { onDismiss() }
+                            .javaRippleClick(a = a, cornerRadiusDp = 14, selected = true) { commitAndClose() }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {

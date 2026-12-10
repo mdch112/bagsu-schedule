@@ -35,6 +35,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.Offset
@@ -114,7 +115,8 @@ internal object JuiceDesign {
             Text(if(mode==6) names[mode] else "Juice ${if(mode<3) 1 else 2} · ${names[mode]}")
         }
         Text("Палитра макета или текущая тема приложения",fontSize=12.sp,color=Color(a.muted))
-        if(open) Chooser(a,revision){open=false}
+        val preview = LocalSettingsPreview.current
+        if(open) Chooser(a,revision){open=false;preview?.changed()}
     }
 
     @Composable private fun Chooser(a: MainActivity, revision: Int, close:()->Unit) {
@@ -243,7 +245,9 @@ internal object JuiceDesign {
                     IconButton(onClick={choose=true}) { Icon(Icons.Default.Palette,"Выбрать дизайн",tint=pal.ink) }
                     IconButton(onClick={a.sync()},enabled=!a.busy) { Icon(Icons.Default.Refresh,"Обновить расписание",tint=pal.ink) }
                 }
-                if(a.busy) LinearProgressIndicator(Modifier.fillMaxWidth().then(horizontal).padding(vertical=4.dp),color=pal.accent)
+                Box(Modifier.fillMaxWidth().then(horizontal).height(8.dp),contentAlignment=Alignment.Center) {
+                    if(a.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp),color=pal.accent)
+                }
                     Row(Modifier.fillMaxWidth().then(horizontal),verticalAlignment=Alignment.CenterVertically) {
                         IconButton(onClick={scope.launch{pager.animateScrollToPage((pager.currentPage-1).coerceAtLeast(0))}}){
                             Icon(Icons.Default.ChevronLeft,"Предыдущий период",tint=pal.ink)
@@ -279,7 +283,7 @@ internal object JuiceDesign {
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    HorizontalPager(state=pager,modifier=Modifier.weight(1f).fillMaxWidth(),beyondViewportPageCount=1){page->
+                    HorizontalPager(state=pager,modifier=Modifier.weight(1f).fillMaxWidth().clipToBounds(),beyondViewportPageCount=1){page->
                         val d=dateAt(base,page-5000,weekly)
                         Box(Modifier.fillMaxSize().then(horizontal)) {
                             DayPage(a,mode,pal,d,weekly,now,revision,
@@ -390,12 +394,10 @@ internal object JuiceDesign {
             val pullState=rememberPullToRefreshState()
             PullToRefreshBox(isRefreshing=a.busy,onRefresh={a.sync()},state=pullState,
                 indicator={
-                    if(pullState.distanceFraction>0.02f && !a.busy) {
-                        PullToRefreshDefaults.Indicator(state=pullState,isRefreshing=false,
-                            containerColor=pal.surface,color=pal.accent,modifier=Modifier.align(Alignment.TopCenter))
-                    }
-                },modifier=Modifier.weight(1f).fillMaxWidth().verticalFadingEdges(14.dp)){
-                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top=16.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+                    PullRefreshPill(pullState.distanceFraction,a.busy,pal.surface,visible(pal.ink,pal.surface),Modifier.align(Alignment.TopCenter))
+                },modifier=Modifier.weight(1f).fillMaxSize()){
+                Column(Modifier.fillMaxSize().padding(top=pullRefreshSpace(pullState.distanceFraction,a.busy))
+                    .verticalFadingEdges(14.dp).verticalScroll(scroll).padding(top=16.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
                     days.forEachIndexed{i,day->
                         Column(Modifier.fillMaxWidth().onGloballyPositioned{offsets[i]=it.positionInParent().y.roundToInt()},
                             verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -611,8 +613,7 @@ internal object JuiceDesign {
             Lesson(2,"Самоменеджмент","Практическое занятие","Петрова А. С.","407","10:10–11:40"),
             Lesson(3,"Философия","Зачёт","Сидоров В. П.","413","12:30–14:00")
         )
-        Box(modifier.background(pal.bg)) {
-            if(!pal.ref) androidx.compose.ui.viewinterop.AndroidView(factory={android.view.View(it)},update={it.background=a.backdrop()},modifier=Modifier.matchParentSize())
+        Box(if(pal.ref)modifier.background(pal.bg) else modifier.scheduleGradient(a)) {
             if(glass(mode)) Box(Modifier.matchParentSize().drawBehind {
                 drawRect(Brush.radialGradient(listOf(pal.accent.copy(alpha=.22f),Color.Transparent),center=Offset(size.width*.85f,size.height*.23f),radius=size.width*.75f))
                 drawRect(Brush.radialGradient(listOf(pal.alt.copy(alpha=.18f),Color.Transparent),center=Offset(size.width*.15f,size.height*.68f),radius=size.width*.8f))
@@ -655,6 +656,53 @@ internal object JuiceDesign {
         }
     }
 
+    @Composable fun AutoPreview(a:MainActivity,revision:Int,draft:Pair<String,Int>?,modifier:Modifier=Modifier) {
+        val mode=mode(a,revision)
+        val p=a.getPreferences(0)
+        val raw=palette(a,mode)
+        val ref=mode!=6 && raw.ref
+        val colors=previewGradientColors(a,draft)
+        val card=if(!ref && draft?.first=="themeContrast") {
+            val ct=(draft.second-50)/50f
+            val base=p.getInt("source_surface",a.card)
+            Color(if(ct>.01f)a.tone(base,if(raw.dark)android.graphics.Color.WHITE else a.accent,ct*if(raw.dark).08f else .06f)
+                else if(ct<-.01f)a.tone(base,colors.first(),-ct*.34f) else base)
+        } else if(mode==6)Color(a.card) else raw.surface
+        val pal=if(ref)raw else raw.copy(bg=Color(colors.first()),surface=card,ink=Color(UiPreferences.readable(a.ink,card.toArgb(),4.5)),muted=Color(UiPreferences.readable(a.muted,card.toArgb(),4.5)),accent=Color(a.accent),ref=false)
+        val scale=UiPreferences.density(a)
+        val sample=listOf(
+            Lesson(2,"История управления","Лекция","Иванов И. И.","401","10:10–11:40"),
+            Lesson(3,"Самоменеджмент","Практическое занятие","Петрова А. С.","407","12:30–14:00")
+        )
+        Column(modifier.let{if(ref)it.background(pal.bg) else it.scheduleGradient(a,colors)}
+            .padding(9.dp),verticalArrangement=Arrangement.spacedBy((5*scale).dp)) {
+            Surface(color=pal.surface.copy(alpha=1f),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth()){
+                Row(Modifier.padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text("ОГБ-21-3 · Предпросмотр",fontSize=12.sp,color=visible(pal.ink,pal.surface),fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                    Text(if(mode==6)"Compose" else "Juice ${if(mode<3)1 else 2}",fontSize=10.sp,color=visible(pal.muted,pal.surface))
+                }
+            }
+            sample.forEachIndexed { index,l ->
+                val h=highlight(a,pal,l)
+                val strength=if(draft?.first=="highlightStrength")draft.second else h.strength
+                val bg=if(h.marked && h.style!=1)lerp(pal.surface,h.color,.07f+strength/100f*.28f) else pal.surface
+                val shape=if(editorial(mode))RoundedCornerShape(7.dp) else if(expressive(mode))RoundedCornerShape(15.dp,7.dp,15.dp,15.dp) else RoundedCornerShape(13.dp)
+                Surface(color=bg.copy(alpha=1f),shape=shape,border=if(h.marked&&h.style!=2)BorderStroke((1+strength/50).dp,h.color) else null,modifier=Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal=(10*scale).dp,vertical=(5*scale).dp)) {
+                        Text(l.time+" · Ауд. "+l.room,fontSize=(10*scale).sp,color=visible(h.color,bg))
+                        Text(l.title,fontSize=(14*scale).sp,fontWeight=if(p.getBoolean("fontClear",false))FontWeight.Bold else FontWeight.Medium,color=visible(pal.ink,bg))
+                        val meta=listOf(if(p.getBoolean("showLessonType",true))l.shortType else "",if(p.getBoolean("showTeacher",true))l.teacher else "").filter{it.isNotBlank()}.joinToString(" · ")
+                        if(meta.isNotBlank())Text(meta,fontSize=(10*scale).sp,color=visible(pal.muted,bg))
+                        if(index==0) {
+                            StateLabel(a,"Сейчас",visible(pal.ink,bg),false)
+                            if(p.getBoolean("lessonCountdown",false))Text("До конца: 35 мин",fontSize=(10*scale).sp,color=visible(pal.muted,bg))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Composable fun Preview(a:MainActivity,revision:Int,modifier:Modifier=Modifier,expanded:Boolean=false) {
         val mode=mode(a,revision);val pal=palette(a,mode)
         val samples=listOf(
@@ -662,9 +710,7 @@ internal object JuiceDesign {
             Lesson(3,"Самоменеджмент","Практическое занятие","","","12:30–14:00"),
             Lesson(4,"Философия","Зачёт","","","14:10–15:40")
         )
-        Box(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
-            if(!pal.ref) androidx.compose.ui.viewinterop.AndroidView(factory={android.view.View(it)},
-                update={it.background=a.backdrop()},modifier=Modifier.matchParentSize())
+        Box(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).let { if(pal.ref)it.background(pal.bg) else it.scheduleGradient(a) }) {
         Column(Modifier.fillMaxWidth()
             .background(if(pal.ref)pal.bg else Color.Transparent).padding(if(expanded)16.dp else 8.dp),
             verticalArrangement=Arrangement.spacedBy(if(expanded)12.dp else 5.dp)) {

@@ -292,7 +292,7 @@ class MainActivity : MainActivityState() {
     fun sync() {
         if (!syncRunning.compareAndSet(false, true)) return
         busy = true
-        show()
+        ComposeUi.bumpRevision()
         runScheduleSync(applicationContext)
     }
 
@@ -333,12 +333,20 @@ class MainActivity : MainActivityState() {
     }
 
     private fun renderCompose() {
-        loadTheme()
         ensureWindowHost()
         pendingPageAnim = 0
-        if (pageHost.childCount == 0) {
-            pageHost.addView(ComposeUi.root(this), FrameLayout.LayoutParams(-1, -1))
+        val root = (0 until pageHost.childCount).map { pageHost.getChildAt(it) }
+            .firstOrNull { it is androidx.compose.ui.platform.ComposeView && it.tag == "compose_root" }
+            ?: ComposeUi.root(this)
+        for (i in pageHost.childCount - 1 downTo 0) {
+            val child = pageHost.getChildAt(i)
+            child.animate().cancel()
+            if (child !== root) pageHost.removeViewAt(i)
         }
+        if (root.parent !== pageHost) pageHost.addView(root, FrameLayout.LayoutParams(-1, -1))
+        root.alpha = 1f
+        root.translationX = 0f
+        root.translationY = 0f
         ComposeUi.bumpRevision()
     }
 
