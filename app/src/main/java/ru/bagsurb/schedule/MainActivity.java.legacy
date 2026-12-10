@@ -1,0 +1,635 @@
+package ru.bagsurb.schedule;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import androidx.annotation.NonNull;
+import androidx.annotation.RequiresApi;
+import java.time.*;
+import java.util.*;
+import org.json.*;
+
+public class MainActivity extends androidx.activity.ComponentActivity {
+    boolean composeAdvancedSettings = false;
+    LocalDate day = studyDay(Data.today());
+    LinearLayout root;
+    boolean week = false, busy = false;
+
+    static LocalDate studyDay(LocalDate d) {
+        return ScheduleDates.studyDay(d);
+    }
+
+    static LocalDate shiftDay(LocalDate current, boolean weekly, int dir) {
+        return ScheduleDates.shiftDay(current, weekly, dir);
+    }
+    float x, y;
+    boolean pullTop = false, changesPage = false;
+    FrameLayout windowHost;
+    View backdropView;
+    FrameLayout pageHost;
+    int pendingPageAnim = 0;
+    LinearLayout scheduleShell;
+    LinearLayout scheduleTopBox;
+    FrameLayout scheduleStage;
+    View schedulePage;
+    int pendingScheduleDir = 0;
+    boolean draggingSchedule = false;
+    float dragBaseX = 0f;
+    FancyScrollView dragPrevPage, dragNextPage;
+    FancyScrollView scheduleScroll;
+    FancyScrollView appearanceScroll;
+    View appearanceRoot;
+    LinearLayout settingsRoot;
+    LinearLayout settingsTopBox;
+    LinearLayout settingsTabsSlot;
+    FrameLayout settingsStage;
+    View settingsPage;
+    int pendingSettingsTabDir = 0;
+    int animateGradientGear = 0;
+    View appearanceBlurHeader;
+    View appearanceBottomFade;
+    int savedAppearanceScrollY = 0;
+    int activeSettingsTab = 0;
+    int insetTop = 0, insetBottom = 0, insetLeft = 0, insetRight = 0;
+    int ink = 0xffffffff, muted = 0xffaeb4c3;
+    int bg = 0xff15171e, bg2 = 0xff15171e, card = 0xff252833, accent = 0xffb9c5ff, secondaryAccent = 0xffb9c5ff;
+    int[] bgGradientColors = new int[]{0xff15171e, 0xff15171e};
+
+    static final int THEME_SYSTEM = 0;
+    static final int THEME_LIGHT = 1;
+    static final int THEME_DARK = 2;
+
+    static final int BG_TONAL = 0;
+    static final int BG_GRADIENT = 1;
+    static final int BG_SOFT = 2;
+    static final int BG_PURE = 3;
+
+    static final int PALETTE_DYNAMIC = 0;
+    static final int PALETTE_PRESET = 1;
+    static final int PALETTE_CUSTOM = 2;
+
+    static final int HL_BORDER_FILL = 0;
+    static final int HL_BORDER = 1;
+    static final int HL_FILL = 2;
+
+    static final int BAGSU_INDEX = 6;
+
+    static final class PaletteOption {
+        final String name;
+        final String shortName;
+        final int primary;
+        final int secondary;
+        final int surface;
+
+        PaletteOption(String name, String shortName, int primary, int secondary, int surface) {
+            this.name = name;
+            this.shortName = shortName;
+            this.primary = primary;
+            this.secondary = secondary;
+            this.surface = surface;
+        }
+    }
+
+    final class FancyScrollView extends ScheduleScrollView {
+        FancyScrollView(Context ctx) { super(MainActivity.this, ctx); }
+    }
+
+    int dp(int n) {
+        return (int) (n * getResources().getDisplayMetrics().density + .5f);
+    }
+
+    int style() {
+        return 0;
+    }
+
+    int getGradientDegrees(SharedPreferences p) { return GradientBackground.getDegrees(p); }
+    void setGradientDegrees(SharedPreferences p, int deg) { GradientBackground.setDegrees(p, deg); }
+    android.graphics.drawable.Drawable gradientDrawable(int[] cols, int deg, float cornerPx) {
+        return GradientBackground.drawable(this, cols, deg, cornerPx);
+    }
+
+    android.graphics.drawable.Drawable backdrop() {
+        int[] cols = (bgGradientColors != null && bgGradientColors.length >= 2) ? bgGradientColors : new int[]{bg, bg2};
+        return gradientDrawable(cols, getGradientDegrees(getPreferences(0)), 0f);
+    }
+
+    android.graphics.drawable.Drawable shape(int color, int r) { return CardShape.create(this, color, r); }
+
+    TextView txt(String s, int size, int color) {
+        return LegacyViewFactory.text(this, s, size, color);
+    }
+
+    View glassSource;
+    boolean animateModeChange = false;
+
+    void applyPressFeedback(View view) {
+        LegacyViewFactory.applyPressFeedback(this, view);
+    }
+
+    void ensureWindowHost() {
+        if (windowHost != null) return;
+        windowHost = new FrameLayout(this);
+        backdropView = new View(this);
+        backdropView.setBackground(backdrop());
+        windowHost.addView(backdropView, new FrameLayout.LayoutParams(-1, -1));
+        pageHost = new FrameLayout(this);
+        pageHost.setClipChildren(true);
+        pageHost.setClipToPadding(true);
+        windowHost.addView(pageHost, new FrameLayout.LayoutParams(-1, -1));
+        super.setContentView(windowHost);
+    }
+
+    @Override
+    public void setContentView(View content) { WindowPages.setContent(this, content); }
+
+    void bindGlass(View v) {
+        if (v instanceof com.example.liquidglass.LiquidGlassView) {
+            ((com.example.liquidglass.LiquidGlassView) v).setBackdropSource(glassSource);
+        }
+        if (v instanceof ViewGroup g) {
+            for (int i = 0; i < g.getChildCount(); i++) bindGlass(g.getChildAt(i));
+        }
+    }
+
+    void add(LinearLayout l, View v) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = dp(12);
+        if (style() == 1 && v.getBackground() instanceof GlassDrawable) {
+            com.example.liquidglass.LiquidGlassView glass = new com.example.liquidglass.LiquidGlassView(this);
+            SharedPreferences prefs = getPreferences(0);
+            int q = prefs.getInt("glassQuality", 1);
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (prefs.getBoolean("glassAuto", true) && pm != null && pm.isPowerSaveMode()) q = 0;
+            glass.setCornerRadius(dp(prefs.getInt("radius", 22)));
+            glass.setEnableSensorHighlight(false);
+            glass.setEnableDynamicBackground(q > 0);
+            glass.setEnablePressEffect(q > 0);
+            glass.setRefractionHeight(dp(8) * prefs.getInt("bend", 55) / 50f);
+            glass.setBevelWidth(dp(14));
+            glass.setDispersionStrength(q == 0 ? 0f : prefs.getInt("dispersion", 35) / 500f);
+            glass.setGlassTint(card, prefs.getInt("opacity", 70) / 350f);
+            v.setBackgroundColor(Color.TRANSPARENT);
+            glass.addView(v, new FrameLayout.LayoutParams(-1, -2));
+            if (glassSource != null) glass.setBackdropSource(glassSource);
+            l.addView(glass, p);
+        } else {
+            l.addView(v, p);
+        }
+    }
+
+    void setupEdgeToEdge() {
+        Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+        }
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 28) {
+            w.setNavigationBarDividerColor(Color.TRANSPARENT);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(lp);
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            w.setNavigationBarContrastEnforced(false);
+            w.setStatusBarContrastEnforced(false);
+        }
+    }
+
+    @Override
+    public void onCreate(Bundle b) {
+        super.onCreate(b);
+        setupEdgeToEdge();
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
+            int top, bottom, left, right;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets sb = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                top = sb.top;
+                bottom = sb.bottom;
+                left = sb.left;
+                right = sb.right;
+            } else {
+                top = insets.getSystemWindowInsetTop();
+                bottom = insets.getSystemWindowInsetBottom();
+                left = insets.getSystemWindowInsetLeft();
+                right = insets.getSystemWindowInsetRight();
+            }
+            if (top != insetTop || bottom != insetBottom || left != insetLeft || right != insetRight) {
+                insetTop = top;
+                insetBottom = bottom;
+                insetLeft = left;
+                insetRight = right;
+                v.post(() -> {
+                    if (editing) appearance();
+                    else show();
+                });
+            }
+            return insets;
+        });
+        getPreferences(0).edit().putInt("style", 0).putBoolean("glass", false).remove("font").remove("spacing").remove("radius").apply();
+        changesPage = getIntent().getBooleanExtra("changes", false);
+        loadTheme();
+        ensureWindowHost();
+        Worker.setup(this);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 101);
+        } else {
+            Worker.flushPendingNotifications(this);
+        }
+        show();
+        sync();
+        AppUpdate.check(this, false);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        int oldBg = bg, oldBg2 = bg2, oldCard = card, oldAccent = accent, oldSecondary = secondaryAccent;
+        int[] oldGrad = bgGradientColors == null ? null : bgGradientColors.clone();
+        loadTheme();
+        if (bg != oldBg || bg2 != oldBg2 || card != oldCard || accent != oldAccent || secondaryAccent != oldSecondary
+                || !Arrays.equals(oldGrad, bgGradientColors)) {
+            Widget.refresh(this);
+            if (editing) appearance();
+            else show();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 101 && grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Worker.flushPendingNotifications(this);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent.getBooleanExtra("changes", false)) {
+            changesPage = true;
+            editing = false;
+            pendingPageAnim = 1;
+            show();
+        }
+    }
+
+    void sync() {
+        if (busy) return;
+        busy = true;
+        show();
+        new Thread(() -> {
+            try {
+                Sync.run(this);
+                Widget.refresh(this);
+            } catch (Exception e) {
+                Data.prefs(this).edit().putString("status", "Ошибка обновления: " + e.getMessage()).apply();
+            }
+            runOnUiThread(() -> {
+                busy = false;
+                show();
+            });
+        }).start();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        Boolean handled = ScheduleGestures.handle(this, e);
+        return handled != null ? handled : super.dispatchTouchEvent(e);
+    }
+
+    boolean dispatchOriginal(MotionEvent event) { return super.dispatchTouchEvent(event); }
+
+    View headerIcon(boolean gear, Runnable click) { return HeaderIcon.create(this, gear, click); }
+
+    View chevronButton(boolean right, String desc, Runnable click) {
+        return LegacyViewFactory.chevronButton(this, right, desc, click);
+    }
+
+    void clearDragNeighbors(View keep) {
+        if (dragPrevPage != null && dragPrevPage != keep) {
+            dragPrevPage.animate().cancel();
+            if (scheduleStage != null) scheduleStage.removeView(dragPrevPage);
+            dragPrevPage = null;
+        }
+        if (dragNextPage != null && dragNextPage != keep) {
+            dragNextPage.animate().cancel();
+            if (scheduleStage != null) scheduleStage.removeView(dragNextPage);
+            dragNextPage = null;
+        }
+    }
+
+    FancyScrollView buildSchedulePage(LocalDate targetDay) {
+        return SchedulePage.build(this, targetDay);
+    }
+
+    boolean useCompose() { return false; }
+
+    boolean isTopComposeView(String tag) {
+        if (pendingPageAnim != 0 || pageHost == null || pageHost.getChildCount() == 0) return false;
+        View top = pageHost.getChildAt(pageHost.getChildCount() - 1);
+        return top != null && tag.equals(top.getTag()) && top.isAttachedToWindow();
+    }
+
+    void show() {
+        if (useCompose()) {
+            if (editing) { appearance(); return; }
+            composeAdvancedSettings = false;
+            if (changesPage) { showChanges(); return; }
+            loadTheme();
+            if (isTopComposeView("compose_schedule")) {
+                ComposeUi.bumpRevision();
+            } else {
+                setContentView(ComposeUi.schedule(this));
+            }
+            return;
+        }
+        if (editing) {
+            refreshPreview();
+            return;
+        }
+        if (changesPage) {
+            showChanges();
+            return;
+        }
+        loadTheme();
+        clearDragNeighbors(null);
+
+        boolean reuseShell = pendingPageAnim == 0
+                && scheduleShell != null
+                && pageHost != null
+                && scheduleShell.getParent() == pageHost
+                && pageHost.indexOfChild(scheduleShell) == pageHost.getChildCount() - 1
+                && scheduleShell.isAttachedToWindow()
+                && scheduleTopBox != null
+                && scheduleStage != null;
+        if (!reuseShell) {
+            scheduleShell = new LinearLayout(this);
+            scheduleShell.setOrientation(LinearLayout.VERTICAL);
+            scheduleTopBox = new LinearLayout(this);
+            scheduleTopBox.setOrientation(LinearLayout.VERTICAL);
+            scheduleStage = new FrameLayout(this);
+            scheduleStage.setClipChildren(true);
+            scheduleStage.setClipToPadding(true);
+            scheduleShell.addView(scheduleTopBox, new LinearLayout.LayoutParams(-1, -2));
+            scheduleShell.addView(scheduleStage, new LinearLayout.LayoutParams(-1, 0, 1));
+            schedulePage = null;
+        }
+        ScheduleHeader.build(this, reuseShell);
+
+        ScheduleTransition.show(this, reuseShell);
+    }
+
+    View modeSwitch() {
+        return ScheduleHeader.modeSwitch(this);
+    }
+
+    void showChanges() {
+        if (useCompose()) {
+            loadTheme();
+            Data.prefs(this).edit().putInt("unread", 0).apply();
+            if (isTopComposeView("compose_changes")) {
+                ComposeUi.bumpRevision();
+            } else {
+                setContentView(ComposeUi.changes(this));
+            }
+            return;
+        }
+        ChangesPage.show(this);
+    }
+
+    View navIcon(String kind, String label, Runnable click, int count) { return NavIcon.create(this, kind, label, click, count); }
+
+    int luminance(int c) { return ThemeColors.luminance(c); }
+    int contrast(int c) { return ThemeColors.contrast(c); }
+    int tone(int base, int tint, float amount) { return ThemeColors.tone(base, tint, amount); }
+    float colorSaturation(int color) { return ThemeColors.colorSaturation(color); }
+    int shiftHue(int color, float deg) { return ThemeColors.shiftHue(color, deg); }
+    float hueDistance(int c1, int c2) { return ThemeColors.hueDistance(c1, c2); }
+
+    int adaptAccent(int color, boolean dark) { return ThemeColors.adaptAccent(color, dark); }
+    int adaptBackground(int color, boolean dark) { return ThemeColors.adaptBackground(color, dark); }
+    int adaptSurface(int color, boolean dark) { return ThemeColors.adaptSurface(color, dark); }
+
+    int systemColor(String name, int fallback) { return SystemPalette.systemColor(this, name, fallback); }
+    int[] readWallpaperSeeds() { return SystemPalette.readWallpaperSeeds(this); }
+    int ensureDistinctSecondary(int primary, int candidate, boolean dark) {
+        return SystemPalette.ensureDistinctSecondary(this, primary, candidate, dark);
+    }
+
+    PaletteOption[] dynamicPalettes(boolean dark) { return SystemPalette.dynamicPalettes(this, dark); }
+
+    int getThemeMode(SharedPreferences p) { return ThemePreferences.themeMode(p); }
+    boolean isDarkTheme(SharedPreferences p) { return ThemePreferences.isDarkTheme(this, p); }
+    int getBgStyle(SharedPreferences p) { return ThemePreferences.bgStyle(p); }
+    int getPaletteMode(SharedPreferences p) { return ThemePreferences.paletteMode(p); }
+    int[] loadGradientStops(SharedPreferences p) { return ThemePreferences.loadGradientStops(p); }
+    void saveGradientStops(SharedPreferences p, int[] stops) { ThemePreferences.saveGradientStops(p, stops); }
+
+    int[] computeSchemeColors(int primary, int secondary, int surfaceOverride, boolean isBagsu, boolean dark, int bgStyle) {
+        return ThemeColors.computeSchemeColors(primary, secondary, surfaceOverride, isBagsu, dark, bgStyle);
+    }
+
+    int circleInnerTint(boolean dark, int primary) {
+        return tone(dark ? 0xff222532 : 0xffffffff, primary, dark ? 0.42f : 0.30f);
+    }
+
+    void persistResolvedColors(SharedPreferences p) { ThemeLoader.persistResolvedColors(this, p); }
+    int applyBrightnessToColor(int color, int brightness) { return ThemeLoader.applyBrightnessToColor(this, color, brightness); }
+    void loadTheme() { ThemeLoader.load(this); }
+
+    void selectThemeMode(int mode) { ThemeActions.selectThemeMode(this, mode); }
+    void selectBgStyle(int bgStyle) { ThemeActions.selectBgStyle(this, bgStyle); }
+    void selectDynamicPalette(int dynamicIndex) { ThemeActions.selectDynamicPalette(this, dynamicIndex); }
+    void selectPresetPalette(int paletteIndex) { ThemeActions.selectPresetPalette(this, paletteIndex); }
+    void enterCustomPaletteMode() { ThemeActions.enterCustomPaletteMode(this); }
+
+    boolean editing = false;
+    LinearLayout preview;
+
+    TextView action(String label, Runnable run) { return SettingsButtons.action(this, label, run); }
+    View backPill(String label, Runnable run) { return SettingsButtons.backPill(this, label, run); }
+    View checkAction(String label, boolean selected, Runnable run) { return SettingsButtons.checkAction(this, label, selected, run); }
+
+    FrameLayout buildFrostedScrollScreen(ScrollView scroll, View header, boolean trackAppearanceRefs) {
+        return FrostedScrollScreen.build(this, scroll, header, trackAppearanceRefs);
+    }
+
+    void refreshPreview() { SettingsPreview.refresh(this); }
+
+    String currentThemeSummary() {
+        SharedPreferences p = getPreferences(0);
+        int mode = getPaletteMode(p);
+        boolean dark = isDarkTheme(p);
+        if (mode == PALETTE_CUSTOM) return "Свои цвета";
+        if (mode == PALETTE_DYNAMIC) {
+            PaletteOption[] dyn = dynamicPalettes(dark);
+            int idx = Math.max(0, Math.min(dyn.length - 1, p.getInt("dynamicIndex", 0)));
+            return dyn[idx].name;
+        }
+        int idx = Math.max(0, Math.min(paletteNames.length - 1, p.getInt("paletteChoice", 0)));
+        return paletteNames[idx];
+    }
+
+    int[][] PALETTE_LIGHT = {
+            {0xff3659a7, 0xff816000},
+            {0xff6750a4, 0xffa43f60},
+            {0xff006b5f, 0xff984c16},
+            {0xff9a4059, 0xff425da7},
+            {0xff805500, 0xff006b61},
+            {0xff00658a, 0xff944b50},
+            {0xff5321b5, 0xff426d0c},
+            {0xff1b6b3a, 0xff7b3e86},
+            {0xff37474f, 0xff007799}
+    };
+    int[][] PALETTE_DARK = {
+            {0xffb5c5ff, 0xffffd477},
+            {0xffd0bcff, 0xffffb1c8},
+            {0xff70d9c4, 0xffffb77b},
+            {0xffffb1c2, 0xffb4c5ff},
+            {0xffffd18a, 0xff70d8c6},
+            {0xff91d0f4, 0xffffb2ad},
+            {0xffc9b4ff, 0xffb4f455},
+            {0xff7ee39f, 0xffe4b7f0},
+            {0xffb0bec5, 0xff7ad7f0}
+    };
+    String[] paletteNames = {
+            "Индиго и золото",
+            "Сирень и роза",
+            "Мята и терракота",
+            "Роза и синий",
+            "Янтарь и бирюза",
+            "Небо и коралл",
+            "БАГСУ",
+            "Изумруд и слива",
+            "Графит и циан"
+    };
+    String[] paletteShortNames = {
+            "Индиго",
+            "Сирень",
+            "Мята",
+            "Роза",
+            "Янтарь",
+            "Небо",
+            "БАГСУ",
+            "Изумруд",
+            "Графит"
+    };
+
+    View paletteCircle(int primary, int secondary, int innerTint, boolean selected) {
+        return PaletteViews.circle(this, primary, secondary, innerTint, selected);
+    }
+    View paletteItem(String shortLabel, int primary, int secondary, int innerTint, boolean selected, String contentDesc, Runnable click) {
+        return PaletteViews.item(this, shortLabel, primary, secondary, innerTint, selected, contentDesc, click);
+    }
+    View colorChip(String label, int colorValue, Runnable click) {
+        return PaletteViews.colorChip(this, label, colorValue, click);
+    }
+
+    View sliderRow(String title, int value, java.util.function.IntConsumer onLiveChange, Runnable onDone) {
+        return SettingsControls.sliderRow(this, title, value, onLiveChange, onDone);
+    }
+    int getSettingsLayout(SharedPreferences p) { return Math.max(0, Math.min(1, p.getInt("settingsLayout", 0))); }
+    LinearLayout settingsHeader(String titleText, Runnable onBack) { return SettingsControls.settingsHeader(this, titleText, onBack); }
+    View settingsTabsBar() { return SettingsControls.settingsTabsBar(this); }
+
+    void addThemeControls(LinearLayout panel, ScrollView scroll, SharedPreferences p, boolean dark) {
+        ThemeSettings.add(this, panel, scroll, p, dark);
+    }
+
+    void addBackgroundControls(LinearLayout panel, ScrollView scroll, SharedPreferences p, boolean dark) {
+        int bgStyle = getBgStyle(p);
+        BackgroundSettings.addStyleChoices(this, panel, scroll, bgStyle);
+
+        if (bgStyle == BG_GRADIENT) GradientSettings.add(this, panel, scroll, p, dark);
+
+        add(panel, txt("Яркость и контраст", 18, -1));
+        add(panel, sliderRow("Яркость фона", p.getInt("bgBrightness", 50),
+                val -> p.edit().putInt("bgBrightness", val).apply(),
+                () -> Widget.refresh(this)));
+        add(panel, sliderRow("Контраст", p.getInt("themeContrast", 50),
+                val -> p.edit().putInt("themeContrast", val).apply(),
+                () -> Widget.refresh(this)));
+    }
+
+    void addLessonControls(LinearLayout panel, ScrollView scroll, SharedPreferences p) {
+        LessonSettings.add(this, panel, scroll, p);
+    }
+
+    void addSettingsLayoutAndAppControls(LinearLayout panel, SharedPreferences p) {
+        SettingsControls.addLayoutAndAppControls(this, panel, p);
+    }
+
+    void appearance() {
+        if (useCompose()) {
+            composeAdvancedSettings = false;
+            editing = true;
+            loadTheme();
+            if (isTopComposeView("compose_settings")) {
+                ComposeUi.bumpRevision();
+            } else {
+                setContentView(ComposeUi.settings(this));
+            }
+            return;
+        }
+        SettingsScreen.show(this);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (editing) {
+            editing = false;
+            savedAppearanceScrollY = 0;
+            pendingPageAnim = -1;
+            Widget.refresh(this);
+            show();
+        } else if (changesPage) {
+            changesPage = false;
+            pendingPageAnim = -1;
+            show();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    void openColorPicker(String title, int initial, java.util.function.IntConsumer onColor, Runnable onDone, Runnable onNeutralReset) {
+        ColorPicker.open(this, title, initial, onColor, onDone, onNeutralReset);
+    }
+
+    String gradientDirectionName(int deg) {
+        return switch (deg) {
+            case 0 -> "↑ Вверх";
+            case 45 -> "↗ Диагональ";
+            case 90 -> "→ Вправо";
+            case 135 -> "↘ Диагональ";
+            case 180 -> "↓ Вниз";
+            case 225 -> "↙ Диагональ";
+            case 270 -> "← Влево";
+            case 315 -> "↖ Диагональ";
+            default -> "Свой угол";
+        };
+    }
+
+    void openGradientAngleDialog(int[] stops, java.util.function.IntConsumer onChanged, Runnable onDone) {
+        GradientAngleDialog.open(this, stops, onChanged, onDone);
+    }
+
+
+
+    boolean bagsu() { return LessonHighlight.bagsu(this); }
+    int resolvedPracticeAccent() { return LessonHighlight.practiceAccent(this); }
+    int resolvedCreditAccent() { return LessonHighlight.creditAccent(this); }
+    GradientDrawable highlightShape(int color, boolean bagsuWarm) { return LessonHighlight.shape(this, color, bagsuWarm); }
+
+    void renderInto(LinearLayout container, LocalDate d) {
+        SchedulePage.renderInto(this, container, d);
+    }
+}
