@@ -1433,7 +1433,8 @@ private data class ColorPickerRequest(
     val initialColor: Int,
     val onColor: (Int) -> Unit,
     val onDone: () -> Unit,
-    val onNeutralReset: (() -> Unit)? = null
+    val onNeutralReset: (() -> Unit)? = null,
+    val previewKey: String? = null
 )
 
 @Composable
@@ -1739,10 +1740,14 @@ SettingsLayoutAndAppSection(
         ColorPickerDialog(
             a = a,
             request = activePicker,
-            onLiveUpdated = { preview.changed() },
+            onLiveUpdated = { color ->
+                val key = activePicker.previewKey
+                if(key != null) preview.update(key,color) else preview.changed()
+            },
             onDismiss = {
                 colorPickerRequest = null
                 activePicker.onDone()
+                preview.finish()
                 refreshThemeAndUi()
             }
         )
@@ -1752,9 +1757,10 @@ SettingsLayoutAndAppSection(
         GradientAngleDialog(
             a = a,
             p = p,
-            onAngleChanged = { preview.changed() },
+            onAngleChanged = { angle -> preview.update("gradientAngle",angle) },
             onDismiss = {
                 showGradientDialog = false
+                preview.finish()
                 Widget.refresh(a)
                 refreshThemeAndUi()
             }
@@ -2086,6 +2092,7 @@ private fun ThemeControlsSection(
                     ColorPickerRequest(
                         title = lbl,
                         initialColor = initialCol,
+                        previewKey = key,
                         onColor = { c ->
                             if (a.getPaletteMode(p) != MainActivity.PALETTE_CUSTOM) a.enterCustomPaletteMode()
                             val ed = p.edit().putInt(key, c).putInt("customBase_$key", c)
@@ -2121,6 +2128,7 @@ private fun ThemeControlsSection(
                     ColorPickerRequest(
                         title = lbl,
                         initialColor = initialCol,
+                        previewKey = key,
                         onColor = { c ->
                             if (a.getPaletteMode(p) != MainActivity.PALETTE_CUSTOM) a.enterCustomPaletteMode()
                             p.edit().putInt(key, c).putInt("customBase_$key", c).apply()
@@ -2296,6 +2304,7 @@ private fun BackgroundControlsSection(
                             ColorPickerRequest(
                                 title = "Цвет градиента ${stopIdx + 1}",
                                 initialColor = working[stopIdx],
+                                previewKey = "gradientStop:$stopIdx",
                                 onColor = { c ->
                                     working[stopIdx] = c
                                     a.saveGradientStops(p, working)
@@ -2524,6 +2533,7 @@ private fun LessonControlsSection(
                 onOpenColorPicker(
                     ColorPickerRequest(
                         title = "Цвет практики",
+                        previewKey = "practiceColorCustom",
                         initialColor = curPracticeColor,
                         onColor = { c -> p.edit().putInt("practiceColorCustom", c).apply() },
                         onDone = { onChanged() },
@@ -2546,6 +2556,7 @@ private fun LessonControlsSection(
                 onOpenColorPicker(
                     ColorPickerRequest(
                         title = "Цвет зачёта",
+                        previewKey = "creditColorCustom",
                         initialColor = curCreditColor,
                         onColor = { c -> p.edit().putInt("creditColorCustom", c).apply() },
                         onDone = { onChanged() },
@@ -2877,7 +2888,7 @@ private fun SliderCardRow(
 private fun ColorPickerDialog(
     a: MainActivity,
     request: ColorPickerRequest,
-    onLiveUpdated: () -> Unit,
+    onLiveUpdated: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val initHsv = remember(request) {
@@ -2898,7 +2909,7 @@ private fun ColorPickerDialog(
         val c = android.graphics.Color.HSVToColor(floatArrayOf(h, s, v))
         currentColor = c
         hexText = String.format(Locale.ROOT, "#%06X", c and 0xffffff)
-        onLiveUpdated()
+        onLiveUpdated(c)
     }
 
     fun commitAndClose() {
@@ -2961,7 +2972,7 @@ private fun ColorPickerDialog(
                                 sat = hsv[1]
                                 value = hsv[2]
                                 currentColor = parsed
-                                onLiveUpdated()
+                                onLiveUpdated(parsed)
                             }
                         },
                         singleLine = true,
@@ -2971,6 +2982,11 @@ private fun ColorPickerDialog(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
+
+                if(request.previewKey != null) {
+                    JuiceDesign.AutoPreview(a, LocalExternalRevision.current, request.previewKey to currentColor, Modifier.fillMaxWidth(), compact = true)
+                    Spacer(Modifier.height(8.dp))
+                }
 
                 // Saturation / Value 2D Canvas
                 Canvas(
@@ -3126,7 +3142,7 @@ private fun ColorPickerDialog(
 private fun GradientAngleDialog(
     a: MainActivity,
     p: SharedPreferences,
-    onAngleChanged: () -> Unit,
+    onAngleChanged: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val cols = remember(a.bgGradientColors, a.bg, a.bg2) {
@@ -3143,7 +3159,7 @@ private fun GradientAngleDialog(
     fun applyAngle(deg: Int) {
         val norm = ((deg % 360) + 360) % 360
         curDeg = norm
-        onAngleChanged()
+        onAngleChanged(norm)
     }
 
     fun animateToAngle(target: Int) {
@@ -3425,6 +3441,8 @@ private fun GradientAngleDialog(
                     )
                 }
 
+                Spacer(Modifier.height(8.dp))
+                JuiceDesign.AutoPreview(a, LocalExternalRevision.current, "gradientAngle" to curDeg, Modifier.fillMaxWidth(), compact = true)
                 Spacer(Modifier.height(8.dp))
                 JavaSeekBar(
                     value = curDeg,

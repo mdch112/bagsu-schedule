@@ -656,7 +656,7 @@ internal object JuiceDesign {
         }
     }
 
-    @Composable fun AutoPreview(a:MainActivity,revision:Int,draft:Pair<String,Int>?,modifier:Modifier=Modifier) {
+    @Composable fun AutoPreview(a:MainActivity,revision:Int,draft:Pair<String,Int>?,modifier:Modifier=Modifier,compact:Boolean=false) {
         val mode=mode(a,revision)
         val p=a.getPreferences(0)
         val raw=palette(a,mode)
@@ -667,14 +667,17 @@ internal object JuiceDesign {
             val base=p.getInt("source_surface",a.card)
             Color(if(ct>.01f)a.tone(base,if(raw.dark)android.graphics.Color.WHITE else a.accent,ct*if(raw.dark).08f else .06f)
                 else if(ct<-.01f)a.tone(base,colors.first(),-ct*.34f) else base)
-        } else if(mode==6)Color(a.card) else raw.surface
-        val pal=if(ref)raw else raw.copy(bg=Color(colors.first()),surface=card,ink=Color(UiPreferences.readable(a.ink,card.toArgb(),4.5)),muted=Color(UiPreferences.readable(a.muted,card.toArgb(),4.5)),accent=Color(a.accent),ref=false)
+        } else if(!ref && draft?.first=="surface")Color(draft.second) else if(mode==6)Color(a.card) else raw.surface
+        val accent=if(draft?.first=="accent")Color(draft.second) else Color(a.accent)
+        val pal=if(ref)raw else raw.copy(bg=Color(colors.first()),surface=card,ink=Color(UiPreferences.readable(a.ink,card.toArgb(),4.5)),muted=Color(UiPreferences.readable(a.muted,card.toArgb(),4.5)),accent=accent,ref=false)
+        val roomColor=if(!ref && draft?.first=="secondaryAccent")Color(draft.second) else if(ref)pal.muted else Color(a.secondaryAccent)
+        val angle=if(draft?.first=="gradientAngle")draft.second else a.getGradientDegrees(p)
         val scale=UiPreferences.density(a)
         val sample=listOf(
             Lesson(2,"История управления","Лекция","Иванов И. И.","401","10:10–11:40"),
             Lesson(3,"Самоменеджмент","Практическое занятие","Петрова А. С.","407","12:30–14:00")
         )
-        Column(modifier.let{if(ref)it.background(pal.bg) else it.scheduleGradient(a,colors)}
+        Column(modifier.let{if(ref)it.background(pal.bg) else it.scheduleGradient(a,colors,angle)}
             .padding(9.dp),verticalArrangement=Arrangement.spacedBy((5*scale).dp)) {
             Surface(color=pal.surface.copy(alpha=1f),shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth()){
                 Row(Modifier.padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
@@ -682,18 +685,23 @@ internal object JuiceDesign {
                     Text(if(mode==6)"Compose" else "Juice ${if(mode<3)1 else 2}",fontSize=10.sp,color=visible(pal.muted,pal.surface))
                 }
             }
-            sample.forEachIndexed { index,l ->
-                val h=highlight(a,pal,l)
+            val shownSamples=if(draft?.first=="creditColorCustom")listOf(sample.last().copy(title="Зачёт",type="Зачёт")) else if(compact)sample.takeLast(1) else sample
+            shownSamples.forEachIndexed { index,l ->
+                val original=highlight(a,pal,l)
+                val h=if((draft?.first=="practiceColorCustom" && l.type=="Практическое занятие" || draft?.first=="creditColorCustom" && l.type=="Зачёт") && original.marked && draft!=null)original.copy(color=Color(draft.second)) else original
                 val strength=if(draft?.first=="highlightStrength")draft.second else h.strength
                 val bg=if(h.marked && h.style!=1)lerp(pal.surface,h.color,.07f+strength/100f*.28f) else pal.surface
                 val shape=if(editorial(mode))RoundedCornerShape(7.dp) else if(expressive(mode))RoundedCornerShape(15.dp,7.dp,15.dp,15.dp) else RoundedCornerShape(13.dp)
                 Surface(color=bg.copy(alpha=1f),shape=shape,border=if(h.marked&&h.style!=2)BorderStroke((1+strength/50).dp,h.color) else null,modifier=Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal=(10*scale).dp,vertical=(5*scale).dp)) {
-                        Text(l.time+" · Ауд. "+l.room,fontSize=(10*scale).sp,color=visible(h.color,bg))
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Text(l.time,fontSize=(10*scale).sp,color=visible(h.color,bg))
+                            Text("Ауд. "+l.room,fontSize=(10*scale).sp,color=visible(roomColor,bg))
+                        }
                         Text(l.title,fontSize=(14*scale).sp,fontWeight=if(p.getBoolean("fontClear",false))FontWeight.Bold else FontWeight.Medium,color=visible(pal.ink,bg))
                         val meta=listOf(if(p.getBoolean("showLessonType",true))l.shortType else "",if(p.getBoolean("showTeacher",true))l.teacher else "").filter{it.isNotBlank()}.joinToString(" · ")
                         if(meta.isNotBlank())Text(meta,fontSize=(10*scale).sp,color=visible(pal.muted,bg))
-                        if(index==0) {
+                        if(index==0 && !compact) {
                             StateLabel(a,"Сейчас",visible(pal.ink,bg),false)
                             if(p.getBoolean("lessonCountdown",false))Text("До конца: 35 мин",fontSize=(10*scale).sp,color=visible(pal.muted,bg))
                         }

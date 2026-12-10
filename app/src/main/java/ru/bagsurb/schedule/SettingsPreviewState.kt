@@ -30,11 +30,20 @@ internal class SettingsPreviewState {
 internal val LocalSettingsPreview = staticCompositionLocalOf<SettingsPreviewState?> { null }
 
 internal fun previewGradientColors(a: MainActivity,draft:Pair<String,Int>? = null): IntArray {
-    if(draft?.first !in listOf("bgBrightness","themeContrast")) return a.bgGradientColors.clone()
+    val key=draft?.first
+    if(key !in listOf("bgBrightness","themeContrast","background") && key?.startsWith("gradientStop:")!=true)
+        return a.bgGradientColors.clone()
     val p=a.getPreferences(0)
     val style=a.getBgStyle(p)
     val source=if(style==MainActivity.BG_GRADIENT) a.loadGradientStops(p) else null
     val colors=(source?.takeIf{it.size>=2} ?: intArrayOf(p.getInt("source_background",a.bg),p.getInt("source_background2",a.bg2))).clone()
+    if(draft!=null) {
+        if(key=="background" && style!=MainActivity.BG_GRADIENT) colors.fill(draft.second)
+        if(key=="background" && style==MainActivity.BG_GRADIENT && source==null) colors[0]=draft.second
+        if(key?.startsWith("gradientStop:")==true) key.substringAfter(':').toIntOrNull()?.let { index ->
+            if(index in colors.indices) colors[index]=draft.second
+        }
+    }
     val brightness=if(draft?.first=="bgBrightness")draft.second else p.getInt("bgBrightness",50)
     val contrast=if(draft?.first=="themeContrast")draft.second else p.getInt("themeContrast",50)
     val ct=(contrast-50)/50f
@@ -44,9 +53,9 @@ internal fun previewGradientColors(a: MainActivity,draft:Pair<String,Int>? = nul
     }
     return colors
 }
-internal fun Modifier.scheduleGradient(a:MainActivity, colors:IntArray=previewGradientColors(a)):Modifier {
+internal fun Modifier.scheduleGradient(a:MainActivity, colors:IntArray=previewGradientColors(a), angle:Int=a.getGradientDegrees(a.getPreferences(0))):Modifier {
     val palette=colors.map{Color(it)}
-    val radians=Math.toRadians(a.getGradientDegrees(a.getPreferences(0)).toDouble())
+    val radians=Math.toRadians(angle.toDouble())
     return drawWithCache {
         val dx=sin(radians).toFloat()
         val dy=-cos(radians).toFloat()
