@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [experiment/juice-design]
+    branches: [experiment/juice-design, feature/juice-94-material-settings]
   workflow_dispatch:
 permissions:
   contents: write
@@ -43,7 +43,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish standalone APK
-        if: github.ref_name == 'experiment/juice-design'
+        if: github.ref_name == 'experiment/juice-design' || github.ref_name == 'feature/juice-94-material-settings'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
