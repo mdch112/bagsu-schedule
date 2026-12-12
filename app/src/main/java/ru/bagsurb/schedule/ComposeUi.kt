@@ -1,6 +1,12 @@
 package ru.bagsurb.schedule
 
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -163,20 +169,24 @@ import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MaterialSegmentedChoices(
+internal fun MaterialSegmentedChoices(
     options: List<String>,
     selectedIndex: Int,
     modifier: Modifier = Modifier,
     onSelect: (Int) -> Unit
 ) {
-    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth()) {
+    val scheme = MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(scheme.surfaceVariant).padding(4.dp)) {
         options.forEachIndexed { index, label ->
-            SegmentedButton(
-                selected = selectedIndex == index,
-                onClick = { onSelect(index) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                label = { Text(label, maxLines = 1) }
-            )
+            val selected = index == selectedIndex
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                .background(if (selected) scheme.primary else Color.Transparent)
+                .selectable(selected) { onSelect(index) }.defaultMinSize(minHeight = 40.dp).padding(horizontal = 3.dp),
+                contentAlignment = Alignment.Center) {
+                Text(label, fontSize = 13.sp, lineHeight = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = if (selected) scheme.onPrimary else scheme.onSurface,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+            }
         }
     }
 }
@@ -1464,6 +1474,8 @@ private fun SettingsScreen(a: MainActivity) {
         preview.changed()
     }
 
+    val ui = JuiceDesign.settingsScheme(a, extRev + localRevision)
+    MaterialTheme(colorScheme = ui) {
     CompositionLocalProvider(LocalSettingsPreview provides preview) {
     @Suppress("UNUSED_VARIABLE")
     val revRead = localRevision
@@ -1474,10 +1486,10 @@ private fun SettingsScreen(a: MainActivity) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .65f))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { fullPreview = false }) {
                 Surface(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp),
-                    shape = RoundedCornerShape(24.dp), color = Color(a.card)) {
+                    shape = RoundedCornerShape(24.dp), color = ui.surface) {
                     Column(Modifier.fillMaxSize()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Предпросмотр", color = Color(a.ink), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("Предпросмотр", color = ui.onSurface, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             TextButton(onClick = { fullPreview = false }, colors = ButtonDefaults.textButtonColors(
                                 contentColor = Color(UiPreferences.readable(a.accent,a.card,4.5)))) { Text("Закрыть") }
                         }
@@ -1494,78 +1506,21 @@ private fun SettingsScreen(a: MainActivity) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
+            .background(ui.background)
     ) {
-        // settingsTopBox
-        Column(modifier = Modifier.fillMaxWidth().background(Color(a.card))) {
-            // settingsHeader
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = 20.dp + insetLeft,
-                        top = insetTop + 10.dp,
-                        end = 20.dp + insetRight,
-                        bottom = 6.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(a.card))
-                        .let { m ->
-                            val b = cardBorder(a)
-                            if (b != null) m.border(b, RoundedCornerShape(20.dp)) else m
-                        }
-                        .javaRippleClick(a = a, circle = true, contentDesc = "Назад") {
-                            a.editing = false
-                            a.savedAppearanceScrollY = 0
-                            a.pendingPageAnim = -1
-                            Widget.refresh(a)
-                            a.show()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    ChevronGlyph(right = false, color = a.accent, modifier = Modifier.fillMaxSize())
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "Настройки",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(a.ink),
-                    modifier = Modifier.weight(1f)
-                )
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(start = insetLeft + 12.dp, end = insetRight + 16.dp,
+                top = insetTop + 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.IconButton(onClick = {
+                    a.savedAppearanceScrollY = 0
+                    a.returnToSchedule()
+                }) { Icon(Icons.Default.ArrowBack, "Назад", tint = ui.onSurface) }
+                Text("Настройки", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = ui.onSurface,
+                    modifier = Modifier.weight(1f))
                 val hasUpdate = AppUpdate.available(a)
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(if (hasUpdate) a.accent else a.card))
-                        .let { m ->
-                            val b = if (!hasUpdate) cardBorder(a) else null
-                            if (b != null) m.border(b, RoundedCornerShape(16.dp)) else m
-                        }
-                        .javaRippleClick(a = a, cornerRadiusDp = 16, selected = hasUpdate) {
-                            AppUpdate.action(a)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (hasUpdate) "Обновить" else "Версия",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(if (hasUpdate) UiPreferences.readable(a.contrast(a.accent),a.accent,4.5) else UiPreferences.readable(a.accent,a.card,4.5))
-                    )
+                TextButton(onClick = { AppUpdate.action(a) }) {
+                    Text(if (hasUpdate) "Обновить" else "Версия", color = ui.primary)
                 }
-            }
-
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Предпросмотр расписания", modifier = Modifier.weight(1f), color = Color(a.ink), fontSize = 13.sp)
-                TextButton(onClick = { fullPreview = true }, colors = ButtonDefaults.textButtonColors(
-                    contentColor = Color(UiPreferences.readable(a.accent,a.card,4.5)))) { Text("На весь экран") }
             }
 
             // settingsTabsSlot
@@ -1609,17 +1564,24 @@ private fun SettingsScreen(a: MainActivity) {
                         ),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if ((mode == 0 || tab == 0) && JuiceDesign.mode(a, revRead) != 6 &&
-                        p.getBoolean("juiceReferenceColors", true)) {
-                        Surface(modifier = Modifier.fillMaxWidth(), color = Color(a.card),
-                            shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Color(a.muted).copy(alpha = .2f))) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Включены цвета макета", fontWeight = FontWeight.SemiBold, color = Color(a.ink))
-                                Text("Цвета и фон темы не применяются к расписанию, пока включена палитра макета.", color = Color(a.muted))
-                                TextButton(colors = ButtonDefaults.textButtonColors(contentColor = Color(a.accent)), onClick = {
-                                    p.edit().putBoolean("juiceReferenceColors", false).apply()
+                    JuiceDesign.Settings(a, extRev) { fullPreview = true }
+                    if (mode == 0 || tab == 0) {
+                        if (JuiceDesign.mode(a, revRead) != 6) {
+                            val ref = p.getBoolean("juiceReferenceColors", true)
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(ui.surface)
+                                .clickable {
+                                    p.edit().putBoolean("juiceReferenceColors", !ref).apply()
                                     refreshThemeAndUi()
-                                }) { Text("Выключить цвета макета") }
+                                }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Цвета макета", fontSize = 16.sp, color = ui.onSurface, fontWeight = FontWeight.Medium)
+                                    Text(if (ref) "Своя палитра расписания" else "Используется тема приложения",
+                                        color = ui.onSurfaceVariant, fontSize = 13.sp)
+                                }
+                                Switch(checked = ref, onCheckedChange = {
+                                    p.edit().putBoolean("juiceReferenceColors", it).apply()
+                                    refreshThemeAndUi()
+                                })
                             }
                         }
                     }
@@ -1769,6 +1731,8 @@ SettingsLayoutAndAppSection(
 }
 }
 
+}
+
 @Composable
 private fun AutoSettingsPreview(a: MainActivity, revision: Int, state: SettingsPreviewState, modifier: Modifier) {
     val trigger = state.trigger
@@ -1793,12 +1757,34 @@ private fun AutoSettingsPreview(a: MainActivity, revision: Int, state: SettingsP
 
 @Composable
 private fun SettingsSection(a: MainActivity, title: String, content: @Composable () -> Unit) {
-    Surface(color = Color(a.bg or 0xff000000.toInt()), shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, Color(UiPreferences.readable(a.muted,a.bg,4.5)).copy(alpha = .16f)),
-        modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
-            content()
+    val ui = MaterialTheme.colorScheme
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    val (icon, summary) = when (title) {
+        "Тема и цвета" -> Icons.Default.Palette to "Режим темы и палитра"
+        "Фон" -> Icons.Default.Wallpaper to "Яркость, контраст и градиент"
+        "Карточки и расписание" -> Icons.Default.CalendarMonth to "Вид пар, анимации и уведомления"
+        else -> Icons.Default.Tune to "Вид настроек и обновления"
+    }
+    val accent = ui.primary
+    val duration = UiPreferences.motion(a)
+    Surface(color = ui.surface, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(42.dp).background(lerp(ui.surface, accent, .14f), RoundedCornerShape(15.dp)),
+                    contentAlignment = Alignment.Center) { Icon(icon, null, tint = accent, modifier = Modifier.size(22.dp)) }
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ui.onSurface)
+                    if (!expanded) Text(summary, fontSize = 13.sp, lineHeight = 17.sp, color = ui.onSurfaceVariant)
+                }
+                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    if (expanded) "Свернуть" else "Развернуть", tint = ui.onSurfaceVariant)
+            }
+            AnimatedVisibility(expanded, enter = androidx.compose.animation.expandVertically(tween(duration)),
+                exit = androidx.compose.animation.shrinkVertically(tween(duration))) {
+                Column(Modifier.fillMaxWidth().background(ui.background).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+            }
         }
     }
 }
@@ -1982,7 +1968,7 @@ private fun ThemeControlsSection(
         text = "Тема",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onBackground
     )
     MaterialSegmentedChoices(
         options = listOf("Система", "Белая", "Чёрная"),
@@ -1997,12 +1983,12 @@ private fun ThemeControlsSection(
         text = "Из системы и обоев",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onBackground
     )
     Text(
         text = "Подбирается автоматически под ваши обои и палитру Android.",
         fontSize = 13.sp,
-        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     val dyn = a.dynamicPalettes(dark)
     val dynScroll = rememberScrollState()
@@ -2028,7 +2014,7 @@ private fun ThemeControlsSection(
         text = "Готовые темы",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onBackground
     )
     CheckActionPill(
         a = a,
@@ -2041,7 +2027,7 @@ private fun ThemeControlsSection(
     Text(
         text = "Цвет меняется и для белой, и для чёрной темы.",
         fontSize = 13.sp,
-        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     val presetScroll = rememberScrollState()
     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(presetScroll)) {
@@ -2067,12 +2053,12 @@ private fun ThemeControlsSection(
         text = "Свои цвета",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onBackground
     )
     Text(
         text = "Нажмите на элемент, чтобы выбрать точный цвет вручную.",
         fontSize = 13.sp,
-        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -2156,13 +2142,35 @@ private fun BackgroundControlsSection(
     onOpenColorPicker: (ColorPickerRequest) -> Unit,
     onChanged: () -> Unit
 ) {
+    SliderCardRow(
+        a = a,
+        title = "Яркость фона",
+        previewKey = "bgBrightness",
+        value = p.getInt("bgBrightness", 50),
+        onLiveChange = { valPct ->
+            p.edit().putInt("bgBrightness", valPct).apply()
+            onChanged()
+        },
+        onDone = { Widget.refresh(a) }
+    )
+    SliderCardRow(
+        a = a,
+        title = "Контраст",
+        previewKey = "themeContrast",
+        value = p.getInt("themeContrast", 50),
+        onLiveChange = { valPct ->
+            p.edit().putInt("themeContrast", valPct).apply()
+            onChanged()
+        },
+        onDone = { Widget.refresh(a) }
+    )
     val bgStyle = a.getBgStyle(p)
 
     Text(
         text = "Стиль фона",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onBackground
     )
     MaterialSegmentedChoices(
         options = listOf("В тон", "Градиент", "Мягкий", "Чистый"),
@@ -2229,7 +2237,7 @@ private fun BackgroundControlsSection(
                 Text(
                     text = "Цвета градиента",
                     fontSize = 16.sp,
-                    color = Color(UiPreferences.readable(a.ink,a.bg,4.5)),
+                    color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f)
                 )
                 Row(
@@ -2369,7 +2377,7 @@ private fun BackgroundControlsSection(
                         Text(
                             text = "Сброс",
                             fontSize = 13.sp,
-                            color = Color(UiPreferences.readable(a.muted,a.bg,4.5)),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
                         )
                     }
@@ -2378,34 +2386,7 @@ private fun BackgroundControlsSection(
         }
     }
 
-    Text(
-        text = "Яркость и контраст",
-        fontSize = 18.sp,
-        fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
-    )
-    SliderCardRow(
-        a = a,
-        title = "Яркость фона",
-        previewKey = "bgBrightness",
-        value = p.getInt("bgBrightness", 50),
-        onLiveChange = { valPct ->
-            p.edit().putInt("bgBrightness", valPct).apply()
-            onChanged()
-        },
-        onDone = { Widget.refresh(a) }
-    )
-    SliderCardRow(
-        a = a,
-        title = "Контраст",
-        previewKey = "themeContrast",
-        value = p.getInt("themeContrast", 50),
-        onLiveChange = { valPct ->
-            p.edit().putInt("themeContrast", valPct).apply()
-            onChanged()
-        },
-        onDone = { Widget.refresh(a) }
-    )
+
 }
 
 @Composable
@@ -2419,7 +2400,7 @@ private fun LessonControlsSection(
     val hlCredit = p.getBoolean("highlightCredit", true)
 
     @Composable fun Choice(label: String, key: String, items: List<String>, default: Int = 0) {
-        Text(label, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp)
+        Text(label, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
         MaterialSegmentedChoices(options = items, selectedIndex = p.getInt(key, default).coerceIn(items.indices),
             onSelect = { p.edit().putInt(key, it).apply(); onChanged() })
     }
@@ -2428,14 +2409,14 @@ private fun LessonControlsSection(
         Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
             .clickable { p.edit().putBoolean(key, !enabled).apply(); onChanged() },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(label, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text(label, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, modifier = Modifier.weight(1f))
             Switch(checked = enabled, onCheckedChange = { p.edit().putBoolean(key, it).apply(); onChanged() },
-                colors = SwitchDefaults.colors(checkedTrackColor = Color(a.accent),
-                    checkedThumbColor = Color(UiPreferences.readable(a.contrast(a.accent),a.accent,4.5)),
-                    uncheckedBorderColor = Color(UiPreferences.readable(a.muted,a.bg,4.5))))
+                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                    uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant))
         }
     }
-    Text("Стартовый экран", color = Color(UiPreferences.readable(a.ink,a.bg,4.5)), fontSize = 14.sp)
+    Text("Стартовый экран", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
     MaterialSegmentedChoices(options = listOf("День", "Неделя"), selectedIndex = if(p.getBoolean("startWeek",false)) 1 else 0,
         onSelect = { p.edit().putBoolean("startWeek", it == 1).apply(); onChanged() })
     Choice("Плотность карточек", "cardDensity", listOf("Компактно", "Обычно", "Крупно"), 1)
@@ -2443,8 +2424,8 @@ private fun LessonControlsSection(
     Toggle("Обратный отсчёт", "lessonCountdown", false)
     Toggle("Показывать преподавателя", "showTeacher", true)
     Toggle("Показывать тип занятия", "showLessonType", true)
-    androidx.compose.material3.HorizontalDivider(color = Color(UiPreferences.readable(a.muted,a.bg,4.5)).copy(alpha = .18f))
-    Text("Анимации и уведомления", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(UiPreferences.readable(a.ink,a.bg,4.5)))
+    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .18f))
+    Text("Анимации и уведомления", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
     Choice("Анимации", "motionLevel", listOf("Плавные", "Быстрые", "Минимум"))
     Toggle("Тактильный отклик", "haptics", false)
     Toggle("Не беспокоить ночью (22:00–07:00)", "quietHours", false)
@@ -2455,12 +2436,12 @@ private fun LessonControlsSection(
         text = "Выделение пар",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onBackground
     )
     Text(
         text = "Раздельные цвета и настройки для практик и зачётов.",
         fontSize = 13.sp,
-        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
     Row(
@@ -2578,7 +2559,7 @@ private fun LessonControlsSection(
         text = "Начертание текста",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onBackground
     )
     val clear = p.getBoolean("fontClear", false)
     Row(
@@ -2626,13 +2607,12 @@ private fun SettingsLayoutAndAppSection(
     layoutMode: Int,
     onSelectLayout: (Int) -> Unit
 ) {
-    JuiceDesign.Settings(a, LocalExternalRevision.current)
-    Spacer(Modifier.height(8.dp))
+
     Text(
         text = "Вид настроек",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onBackground
     )
     MaterialSegmentedChoices(
         options = listOf("Один экран", "2 вкладки"),
@@ -2644,13 +2624,13 @@ private fun SettingsLayoutAndAppSection(
         text = "Приложение",
         fontSize = 18.sp,
         fontWeight = fontWeightForSize(a, 18),
-        color = Color(UiPreferences.readable(a.ink,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onBackground
     )
     ActionPillButton(label = AppUpdate.label(a)) { AppUpdate.action(a) }
     Text(
         text = AppUpdate.info(a),
         fontSize = 13.sp,
-        color = Color(UiPreferences.readable(a.muted,a.bg,4.5))
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
 
@@ -2793,6 +2773,7 @@ private fun CheckActionPill(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun JavaSeekBar(
     value: Int,
@@ -2804,18 +2785,34 @@ private fun JavaSeekBar(
     modifier: Modifier = Modifier
 ) {
     val safeMax = max.coerceAtLeast(1)
+    val source = remember { MutableInteractionSource() }
+    val dragging by source.collectIsDraggedAsState()
+    val accent = Color(accentColor)
     Slider(
         value = value.coerceIn(0, safeMax).toFloat(),
         onValueChange = { onValueChange(it.roundToInt().coerceIn(0, safeMax)) },
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
         valueRange = 0f..safeMax.toFloat(),
-        steps = 0,
+        interactionSource = source,
         onValueChangeFinished = onValueChangeFinished,
-        colors = SliderDefaults.colors(
-            thumbColor = Color(accentColor),
-            activeTrackColor = Color(accentColor),
-            inactiveTrackColor = Color(trackColor)
-        )
+        thumb = {
+            Box(Modifier.width(14.dp).height(if (dragging) 40.dp else 34.dp)
+                .background(accent, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+                Spacer(Modifier.size(2.dp, 14.dp).background(MaterialTheme.colorScheme.onPrimary, RoundedCornerShape(1.dp)))
+            }
+        },
+        track = { state ->
+            val fraction = (state.value / safeMax).coerceIn(0f, 1f)
+            Row(Modifier.fillMaxWidth().height(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (fraction > 0) Spacer(Modifier.weight(fraction).fillMaxSize().padding(end = 11.dp)
+                    .background(accent, RoundedCornerShape(10.dp, 3.dp, 3.dp, 10.dp)))
+                if (fraction < 1) Box(Modifier.weight(1 - fraction).fillMaxSize().padding(start = 11.dp)
+                    .background(Color(trackColor), RoundedCornerShape(3.dp, 10.dp, 10.dp, 3.dp)),
+                    contentAlignment = Alignment.CenterEnd) {
+                    if (fraction < .88f) Spacer(Modifier.padding(end = 6.dp).size(4.dp).background(accent, RoundedCornerShape(2.dp)))
+                }
+            }
+        }
     )
 }
 
@@ -2829,6 +2826,7 @@ private fun SliderCardRow(
     onDone: (() -> Unit)?
 ) {
     val preview = LocalSettingsPreview.current
+    val ui = MaterialTheme.colorScheme
     var localValue by remember(previewKey) { mutableIntStateOf(value) }
     var dragging by remember(previewKey) { mutableStateOf(false) }
     LaunchedEffect(value, dragging) { if(!dragging) localValue = value }
@@ -2836,11 +2834,7 @@ private fun SliderCardRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(a.card))
-            .let { m ->
-                val b = cardBorder(a)
-                if (b != null) m.border(b, RoundedCornerShape(18.dp)) else m
-            }
+            .background(ui.surface)
             .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 10.dp)
     ) {
         Row(
@@ -2850,22 +2844,24 @@ private fun SliderCardRow(
             Text(
                 text = title,
                 fontSize = 14.sp,
-                color = Color(a.ink),
+                color = ui.onSurface,
                 modifier = Modifier.weight(1f)
             )
             Text(
+                modifier = Modifier.background(lerp(ui.surface, ui.primary, .16f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 text = "$localValue%",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(a.accent)
+                color = ui.primary
             )
         }
         Spacer(Modifier.height(6.dp))
         JavaSeekBar(
             value = localValue,
             max = 100,
-            accentColor = a.accent,
-            trackColor = a.tone(a.card, a.ink, 0.25f),
+            accentColor = ui.primary.toArgb(),
+            trackColor = lerp(ui.surface, ui.onSurface, .18f).toArgb(),
             onValueChange = { next ->
                 dragging = true
                 localValue = next
