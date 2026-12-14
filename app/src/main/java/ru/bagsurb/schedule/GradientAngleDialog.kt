@@ -171,6 +171,10 @@ object GradientAngleDialog {
         val dial = object : View(activity) {
             private val dialPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val discClip = Path()
+            private val transform = android.graphics.Matrix()
+            private val discGradient = LinearGradient(
+                0f, 1f, 0f, -1f, colors, null, Shader.TileMode.CLAMP
+            )
 
             override fun onDraw(canvas: Canvas) {
                 val width = width.toFloat()
@@ -191,15 +195,11 @@ object GradientAngleDialog {
                 discClip.addCircle(centerX, centerY, innerRadius, Path.Direction.CW)
                 canvas.clipPath(discClip)
                 dialPaint.style = Paint.Style.FILL
-                dialPaint.shader = LinearGradient(
-                    centerX - unitX * innerRadius,
-                    centerY - unitY * innerRadius,
-                    centerX + unitX * innerRadius,
-                    centerY + unitY * innerRadius,
-                    colors,
-                    null,
-                    Shader.TileMode.CLAMP
-                )
+                transform.setScale(innerRadius, innerRadius)
+                transform.postRotate(currentDegrees.toFloat())
+                transform.postTranslate(centerX, centerY)
+                discGradient.setLocalMatrix(transform)
+                dialPaint.shader = discGradient
                 canvas.drawCircle(centerX, centerY, innerRadius, dialPaint)
                 dialPaint.shader = null
                 canvas.restore()

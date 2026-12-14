@@ -58,13 +58,20 @@ internal object FrostedScrollScreen {
         screen.addView(blurOverlay, FrameLayout.LayoutParams(-1, topH, Gravity.TOP))
         val bottomFade = object : View(a) {
             private val paint = Paint()
+            private var lastHeight = 0
+            private var lastColor = 0
+            private fun updateFade(h: Int, background: Int) {
+                if (lastHeight == h && lastColor == background) return
+                lastHeight = h
+                lastColor = background
+                val rgb = background and 0x00ffffff
+                paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), rgb, rgb or 0x48000000, Shader.TileMode.CLAMP)
+            }
             override fun onDraw(c: Canvas) {
                 val w = width
                 val h = height
                 if (w <= 0 || h <= 0) return
-                val c0 = a.bg2 and 0x00ffffff
-                val c1 = (a.bg2 and 0x00ffffff) or 0x48000000
-                paint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), c0, c1, Shader.TileMode.CLAMP)
+                updateFade(h, a.bg2)
                 c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
             }
         }

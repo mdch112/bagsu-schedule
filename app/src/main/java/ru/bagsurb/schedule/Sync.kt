@@ -362,7 +362,7 @@ object Sync {
         }
 
         val uniqueLinks = ArrayList(LinkedHashSet(links))
-        Data.prefs(context).edit().putString("pdf", uniqueLinks[0]).apply()
+        var schedulePdf: String? = null
 
         var diagnostic = ""
         var lastFailure: Exception? = null
@@ -381,9 +381,8 @@ object Sync {
                 usedCacheKeys.add(key)
                 val prefs = Data.prefs(context)
                 val saved = prefs.getString(key, null)
-                val extracted = if (saved != null) {
-                    JSONObject(saved)
-                } else {
+                val cached = saved?.let { runCatching { JSONObject(it) }.getOrNull() }
+                val extracted = cached?.takeIf { it.length() > 0 } ?: run {
                     PDDocument.load(ByteArrayInputStream(bytes)).use { pdf ->
                         JSONObject().also { parse(pdf, it) }
                     }.also { parsed ->
@@ -400,12 +399,8 @@ object Sync {
                         if (!all.has(date) || (previousModified != null && response.lastModified > 0L && previousModified > 0L && response.lastModified >= previousModified)) {
                             all.put(date, extracted.get(date))
                             dateModTimes[date] = response.lastModified
+                            if (schedulePdf == null || date == Data.today().toString()) schedulePdf = url
                         }
-                    }
-                    if (extracted.has(Data.today().toString()) ||
-                        Data.prefs(context).getString("pdf", "").isNullOrEmpty()
-                    ) {
-                        Data.prefs(context).edit().putString("pdf", url).apply()
                     }
                 }
             } catch (error: Exception) {
@@ -423,14 +418,29 @@ object Sync {
         }
 
         val prefs = Data.prefs(context)
-        val cache = JSONObject(prefs.getString("data", "{}") ?: "{}")
-        val rawHistory = JSONArray(prefs.getString("history", "[]") ?: "[]")
+        // Only repair malformed local JSON after a new schedule was parsed successfully.
+        val editor = prefs.edit()
+        val savedData = prefs.getString("data", null)
+        val cache = try {
+            JSONObject(savedData ?: "{}")
+        } catch (_: org.json.JSONException) {
+            editor.putString("damagedData", savedData)
+            JSONObject()
+        }
+        val savedHistory = prefs.getString("history", null)
+        val rawHistory = try {
+            JSONArray(savedHistory ?: "[]")
+        } catch (_: org.json.JSONException) {
+            editor.putString("damagedHistory", savedHistory)
+            JSONArray()
+        }
         var history = LessonChanges.cleanHistory(rawHistory)
         val removedFalse = rawHistory.length() - history.length()
         val hadSchedule = cache.length() > 0
-        if (!prefs.getBoolean("historyV2", false)) {
+        val migrateHistory = !prefs.getBoolean("historyV2", false)
+        if (migrateHistory) {
             history = JSONArray()
-            prefs.edit().putInt("unread", 0).putBoolean("historyV2", true).apply()
+            editor.putBoolean("historyV2", true)
         }
 
         var changed = 0
@@ -456,19 +466,22 @@ object Sync {
         }
         while (history.length() > 200) history.remove(0)
 
-        val editor = prefs.edit()
+        val unread = if (migrateHistory) 0 else prefs.getInt("unread", 0)
+        schedulePdf?.let { editor.putString("pdf", it) }
         val retainedCacheKeys = usedCacheKeys.take(24).toSet()
         for (key in prefs.all.keys) {
             if (key.startsWith("parsed_") && key !in retainedCacheKeys) editor.remove(key)
         }
-        editor.putString("history", history.toString())
+        // Both callers run off the main thread. Persist before reporting success or notifying.
+        val persisted = editor.putString("history", history.toString())
             .putInt("lastChanges", changed)
-            .putInt("unread", (prefs.getInt("unread", 0) - removedFalse).coerceAtLeast(0) + changed)
+            .putInt("unread", (unread - removedFalse).coerceAtLeast(0) + changed)
             .putLong("lastCheck", System.currentTimeMillis())
             .putString("data", cache.toString())
             .putString("status", "Обновлено: $now")
             .remove("syncDiagnostic")
-            .apply()
+            .commit()
+        if (!persisted) throw IOException("Не удалось сохранить расписание")
 
         if (changed > 0 || (!hadSchedule && all.length() > 0)) {
             Worker.notifyScheduleChanged(context, changed, !hadSchedule && all.length() > 0)

@@ -29,6 +29,7 @@ internal object SyncStatus {
         val causes = chain(error)
         val details = causes.joinToString(" ") { it.message.orEmpty() }
         return when {
+            details.contains("Не удалось сохранить расписание") -> "Не удалось сохранить расписание"
             online(context) == false -> "Нет интернета"
             causes.any { it is UnknownHostException } || details.contains("UnknownHostException") || details.contains("Unable to resolve host",true) ->
                 "Сайт БАГСУ недоступен"

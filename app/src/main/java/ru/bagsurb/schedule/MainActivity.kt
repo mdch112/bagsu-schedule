@@ -227,10 +227,19 @@ class MainActivity : MainActivityState() {
         super.onSaveInstanceState(outState)
     }
 
-    private val scheduleListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key in setOf("data", "history", "status", "lastCheck", "unread", "syncFinished")) {
-            busy = syncRunning.get()
-            ComposeUi.bumpRevision()
+    private val refreshSchedule = Runnable {
+        busy = syncRunning.get()
+        ComposeUi.bumpRevision()
+    }
+    private val scheduleListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+        if (key == "unread" && changesPage && !editing && prefs.getInt("unread", 0) > 0) {
+            prefs.edit().putInt("unread", 0).apply()
+        }
+        when (key) {
+            "data", "history", "status", "lastCheck", "unread", "syncFinished" -> {
+                window.decorView.removeCallbacks(refreshSchedule)
+                window.decorView.postOnAnimation(refreshSchedule)
+            }
         }
     }
 
@@ -243,6 +252,7 @@ class MainActivity : MainActivityState() {
 
     override fun onStop() {
         Data.prefs(this).unregisterOnSharedPreferenceChangeListener(scheduleListener)
+        window.decorView.removeCallbacks(refreshSchedule)
         super.onStop()
     }
 

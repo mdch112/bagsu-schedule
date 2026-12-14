@@ -14,13 +14,16 @@ internal object ThemePreferences {
         return mode.coerceIn(MainActivity.THEME_SYSTEM, MainActivity.THEME_DARK)
     }
 
-    @JvmStatic fun isDarkTheme(a: MainActivity, p: SharedPreferences): Boolean {
+    @JvmStatic fun isDarkTheme(a: android.content.Context, p: SharedPreferences): Boolean {
         return when (themeMode(p)) {
             MainActivity.THEME_LIGHT -> false
             MainActivity.THEME_DARK -> true
             else -> a.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         }
     }
+
+    fun referencePalette(context: android.content.Context, p: SharedPreferences) =
+        if (p.getBoolean("juiceReferenceColors", true)) BagsuDesign.referencePalette(isDarkTheme(context, p)) else null
 
     @JvmStatic fun bgStyle(p: SharedPreferences): Int =
         p.getInt("bgStyle", MainActivity.BG_TONAL).coerceIn(MainActivity.BG_TONAL, MainActivity.BG_PURE)

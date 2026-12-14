@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Build
 import android.view.View
 import android.view.WindowInsetsController
+import androidx.core.graphics.ColorUtils
 import kotlin.math.abs
 
 internal object ThemeLoader {
@@ -20,10 +21,92 @@ internal object ThemeLoader {
         }
     }
 
-    @JvmStatic fun applyBrightnessToColor(a: MainActivity, color: Int, brightness: Int): Int {
-        val b = (brightness - 50) / 50f
-        if (abs(b) < .01f) return color
-        return if (b < 0) a.tone(color, Color.BLACK, -b * .72f) else a.tone(color, Color.WHITE, b * .72f)
+    @JvmStatic fun applyBrightnessToColor(a: MainActivity, color: Int, brightness: Int): Int =
+        backgroundTone(color, brightness, a.isDarkTheme(a.getPreferences(0)))
+
+    // Shift lightness within the selected theme. Blending with white in linear RGB
+    // turned even a modest positive adjustment into an almost grey background.
+    private fun backgroundTone(color: Int, brightness: Int, dark: Boolean): Int {
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(color, hsl)
+        val amount = (brightness.coerceIn(0, 100) - 50) / 50f
+        val base = if (dark) hsl[2].coerceAtMost(.14f) else hsl[2].coerceAtLeast(.86f)
+        val limit = if (amount < 0) {
+            if (dark) 0f else .80f
+        } else {
+            if (dark) .19f else 1f
+        }
+        hsl[2] = base + (limit - base) * abs(amount) * .78f
+        return ColorUtils.HSLToColor(hsl)
+    }
+
+    private fun surfaceTone(color: Int, dark: Boolean): Int {
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(color, hsl)
+        hsl[2] = if (dark) hsl[2].coerceAtMost(.23f) else hsl[2].coerceAtLeast(.80f)
+        return ColorUtils.HSLToColor(hsl)
+    }
+
+    class ResolvedColors(
+        val stops: IntArray, val surface: Int, val accent: Int, val secondary: Int,
+        val ink: Int, val muted: Int
+    )
+
+    fun sourceStops(a: MainActivity, p: SharedPreferences): IntArray {
+        if (a.getBgStyle(p) == MainActivity.BG_GRADIENT) {
+            a.loadGradientStops(p)?.let { return it }
+        }
+        return intArrayOf(p.getInt("source_background", a.bg), p.getInt("source_background2", a.bg2))
+    }
+
+    // Always transform the original colors once, both during a gesture and after saving.
+    fun resolve(a: MainActivity, p: SharedPreferences, draft: Pair<String, Int>? = null): ResolvedColors {
+        fun value(key: String, fallback: Int) =
+            if (draft?.first == key) draft.second else p.getInt(key, fallback)
+        val dark = a.isDarkTheme(p)
+        val bgStyle = a.getBgStyle(p)
+        val stops = sourceStops(a, p)
+        if (draft != null) {
+            when {
+                draft.first == "background" && bgStyle == MainActivity.BG_GRADIENT -> stops[0] = draft.second
+                draft.first == "background" -> stops.fill(draft.second)
+                draft.first.startsWith("gradientStop:") -> draft.first.substringAfter(':').toIntOrNull()?.let {
+                    if (it in stops.indices) stops[it] = draft.second
+                }
+            }
+        }
+        fun source(key: String, fallback: Int) =
+            if (draft?.first == key) draft.second else p.getInt("source_$key", fallback)
+        var card = source("surface", a.card)
+        var accent = source("accent", a.accent)
+        var secondary = source("secondaryAccent", a.secondaryAccent)
+        val brightness = value("bgBrightness", 50).coerceIn(0, 100)
+        if (bgStyle == MainActivity.BG_PURE && draft?.first != "background") {
+            stops.fill(if (dark) Color.BLACK else Color.WHITE)
+        } else {
+            for (i in stops.indices) stops[i] = backgroundTone(stops[i], brightness, dark)
+        }
+        card = surfaceTone(card, dark)
+        val contrast = value("themeContrast", 50).coerceIn(0, 100)
+        val ct = (contrast - 50) / 50f
+        if (ct > .01f) {
+            if (bgStyle != MainActivity.BG_PURE || draft?.first == "background") {
+                val pushBg = if (dark) Color.BLACK else Color.WHITE
+                for (i in stops.indices) stops[i] = ColorUtils.blendARGB(stops[i], pushBg, ct * .55f)
+            }
+            card = ColorUtils.blendARGB(card, if (dark) Color.WHITE else accent, ct * if (dark) .08f else .06f)
+            accent = a.adaptAccent(accent, dark)
+        } else if (ct < -.01f) {
+            val soft = -ct
+            card = a.tone(card, stops[0], soft * .34f)
+            accent = a.tone(accent, card, soft * .18f)
+            secondary = a.tone(secondary, card, soft * .18f)
+        }
+        val ink = UiPreferences.readable(if (dark) 0xfff6f5fc.toInt() else 0xff171721.toInt(), card, 4.5)
+        val muted = UiPreferences.readable(if (dark) 0xffc7c9d4.toInt() else 0xff555563.toInt(), card, 4.5)
+        accent = UiPreferences.readable(accent, card, 4.5)
+        secondary = UiPreferences.readable(secondary, card, 4.5)
+        return ResolvedColors(stops, card, accent, secondary, ink, muted)
     }
 
     @JvmStatic fun load(a: MainActivity) {
@@ -64,33 +147,15 @@ internal object ThemeLoader {
         p.edit().putInt("source_background", a.bg).putInt("source_background2", a.bg2)
             .putInt("source_surface", a.card).putInt("source_accent", a.accent)
             .putInt("source_secondaryAccent", a.secondaryAccent).apply()
-        val customGrad = if (bgStyle == MainActivity.BG_GRADIENT) a.loadGradientStops(p) else null
-        a.bgGradientColors = if (customGrad != null && customGrad.size >= 2) customGrad else intArrayOf(a.bg, a.bg2)
-        val brightness = p.getInt("bgBrightness", 50).coerceIn(0, 100)
-        if (brightness != 50) {
-            for (i in a.bgGradientColors.indices) a.bgGradientColors[i] = a.applyBrightnessToColor(a.bgGradientColors[i], brightness)
-        }
-        val contrast = p.getInt("themeContrast", 50).coerceIn(0, 100)
-        val ct = (contrast - 50) / 50f
-        if (ct > .01f) {
-            if (bgStyle != MainActivity.BG_PURE) {
-                val pushBg = if (dark) Color.BLACK else Color.WHITE
-                for (i in a.bgGradientColors.indices) a.bgGradientColors[i] = a.tone(a.bgGradientColors[i], pushBg, ct * .28f)
-            }
-            a.card = a.tone(a.card, if (dark) Color.WHITE else a.accent, ct * if (dark) .08f else .06f)
-            a.accent = a.adaptAccent(a.accent, dark)
-        } else if (ct < -.01f) {
-            val soft = -ct
-            a.card = a.tone(a.card, a.bgGradientColors[0], soft * .34f)
-            a.accent = a.tone(a.accent, a.card, soft * .18f)
-            a.secondaryAccent = a.tone(a.secondaryAccent, a.card, soft * .18f)
-        }
-        a.bg = a.bgGradientColors[0]
-        a.bg2 = a.bgGradientColors[a.bgGradientColors.size - 1]
-        val cardDark = a.contrast(a.card) == -1
-        a.ink = a.tone(if (cardDark) 0xfffafafa.toInt() else 0xff151515.toInt(), a.accent, .08f)
-        a.ink = UiPreferences.readable(a.ink, a.card, 4.5)
-        a.muted = UiPreferences.readable(if (cardDark) 0xffc7c9d4.toInt() else 0xff555555.toInt(), a.card, 4.5)
+        val colors = resolve(a, p)
+        a.bgGradientColors = colors.stops
+        a.bg = colors.stops.first()
+        a.bg2 = colors.stops.last()
+        a.card = colors.surface
+        a.accent = colors.accent
+        a.secondaryAccent = colors.secondary
+        a.ink = colors.ink
+        a.muted = colors.muted
         a.persistResolvedColors(p)
         val w = a.window
         w.statusBarColor = Color.TRANSPARENT
@@ -100,8 +165,9 @@ internal object ThemeLoader {
             w.isStatusBarContrastEnforced = false
         }
         if (Build.VERSION.SDK_INT >= 28) w.navigationBarDividerColor = Color.TRANSPARENT
-        val lightTop = a.contrast(a.bg) != -1
-        val lightBottom = a.contrast(a.bg2) != -1
+        val useReference = p.getBoolean("juiceReferenceColors", true)
+        val lightTop = if (useReference) !dark else androidx.core.graphics.ColorUtils.calculateLuminance(a.bg) > .179
+        val lightBottom = if (useReference) !dark else androidx.core.graphics.ColorUtils.calculateLuminance(a.bg2) > .179
         if (Build.VERSION.SDK_INT >= 30) {
             val controller = w.insetsController
             if (controller != null) {
